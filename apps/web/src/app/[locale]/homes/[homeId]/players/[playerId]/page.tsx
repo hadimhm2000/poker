@@ -2,6 +2,7 @@ import { badges, headToHead, homeStats } from "@poker/domain";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { LineChart } from "@/components/charts";
+import { HomeHead } from "@/components/home/HomeHead";
 import { Link } from "@/i18n/navigation";
 import { formatAmount, formatDate } from "@/lib/format";
 import { loadHomeResults, playerSlots } from "@/lib/home";
@@ -29,9 +30,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ homeId:
 
   return (
     <>
-      <p className="small">
-        <Link href={`/homes/${home.id}/stats`}>← {t("stats")}</Link>
-      </p>
+      <HomeHead homeId={home.id} active="stats" />
       <h1>{me.name}</h1>
       <div className="stats" style={{ marginBlockEnd: 16 }}>
         {(
@@ -88,7 +87,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ homeId:
         />
       </section>
 
-      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))" }}>
+      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))" }}>
         <section className="card table-wrap">
           <h2>{t("headToHead")}</h2>
           <table>

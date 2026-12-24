@@ -17,37 +17,19 @@ import {
   updateMoneySettings,
 } from "@poker/db";
 import { and, eq, sql } from "@poker/db";
-import { unstable_rethrow } from "next/navigation";
 import { after } from "next/server";
-import { getLocale } from "next-intl/server";
 import { z } from "zod";
-import { redirect } from "@/i18n/navigation";
+import { attempt, go } from "@/lib/action-nav";
 import { sha256 } from "@/lib/crypto";
 import { sendInviteEmail } from "@/lib/email-links";
 import { parseAmount } from "@/lib/format";
 import { inviteToken, inviteTokenHash } from "@/lib/live";
-import { moneySettingsOf } from "@/lib/money-units";
+import { locales } from "@/i18n/routing";
+import { MONEY_UNITS, moneySettingsOf } from "@/lib/money-units";
 import { errorCode, withUser } from "@/lib/session";
 import { notifyGameClosed } from "@/telegram/notify";
 
 const uuid = z.string().uuid();
-
-async function go(path: string, error?: string): Promise<never> {
-  const locale = await getLocale();
-  const sep = path.includes("?") ? "&" : "?";
-  return redirect({ href: error ? `${path}${sep}error=${error}` : path, locale });
-}
-
-/** Run a mutation; on a known failure go back to `path` with an error code. */
-async function attempt<T>(path: string, fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof z.ZodError) return go(path, "INVALID");
-    unstable_rethrow(e);
-    return go(path, errorCode(e));
-  }
-}
 
 async function homeDivisor(homeId: string): Promise<number> {
   return withUser(async (tx) => {
@@ -69,27 +51,30 @@ async function gameHome(gameId: string) {
   });
 }
 
+const unitField = z.enum([...MONEY_UNITS, "custom"]);
+const scaleField = z.enum(["1", "100", "1000", "1000000"]).transform(Number);
+
 export async function createHomeAction(form: FormData) {
-  const divisor = Number(form.get("unitDivisor") || 1);
-  const home = await attempt("/homes", () =>
-    withUser((tx, user) =>
+  const home = await attempt("/homes", () => {
+    const locale = z.enum(locales).parse(form.get("locale"));
+    const unit = z.enum(MONEY_UNITS).parse(form.get("unit"));
+    const scale = scaleField.parse(form.get("scale"));
+    return withUser((tx, user) =>
       createHome(tx, user.id, {
         name: String(form.get("name") ?? ""),
-        currency: String(form.get("currency") ?? "").trim().toUpperCase() || null,
-        unitSuffix: String(form.get("unitSuffix") ?? "").trim(),
-        unitDivisor: Number.isSafeInteger(divisor) && divisor > 0 ? divisor : 1,
-        locale: String(form.get("locale") ?? "en") as "en",
+        ...moneySettingsOf(unit, scale, "", locale),
+        locale,
         requireConfirmation: form.get("requireConfirmation") === "on",
       }),
-    ),
-  );
+    );
+  });
   return go(`/homes/${home.id}`);
 }
 
 export async function addPlayerAction(form: FormData) {
   const homeId = uuid.parse(form.get("homeId"));
-  await attempt(`/homes/${homeId}`, () => withUser((tx) => addPlayer(tx, homeId, String(form.get("name") ?? ""))));
-  return go(`/homes/${homeId}`);
+  await attempt(`/homes/${homeId}/players`, () => withUser((tx) => addPlayer(tx, homeId, String(form.get("name") ?? ""))));
+  return go(`/homes/${homeId}/players`);
 }
 
 export async function newGameAction(form: FormData) {
@@ -104,9 +89,9 @@ export async function newGameAction(form: FormData) {
 export async function createInviteAction(form: FormData) {
   const homeId = uuid.parse(form.get("homeId"));
   const emailRaw = String(form.get("email") ?? "").trim().toLowerCase();
-  if (emailRaw && !z.string().email().max(254).safeParse(emailRaw).success) return go(`/homes/${homeId}`, "INVALID");
+  if (emailRaw && !z.string().email().max(254).safeParse(emailRaw).success) return go(`/homes/${homeId}/players#invites`, "INVALID");
   const email = emailRaw || null;
-  await attempt(`/homes/${homeId}`, () => {
+  await attempt(`/homes/${homeId}/players#invites`, () => {
     const playerId = form.get("playerId") ? uuid.parse(form.get("playerId")) : null;
     const maxUses = z.coerce.number().int().parse(form.get("maxUses") || 1);
     // The token is an HMAC of the invite id: only its hash is stored, and the host's page
@@ -134,7 +119,7 @@ export async function createInviteAction(form: FormData) {
       return inviteId;
     });
   });
-  return go(`/homes/${homeId}#invites`);
+  return go(`/homes/${homeId}/players#invites`);
 }
 
 export async function acceptInviteAction(form: FormData) {
@@ -152,14 +137,14 @@ export async function acceptInviteAction(form: FormData) {
 export async function markPaidAction(form: FormData) {
   const homeId = uuid.parse(form.get("homeId"));
   const settlementId = uuid.parse(form.get("settlementId"));
-  await attempt(`/homes/${homeId}`, () => withUser((tx, user) => markPaid(tx, user.id, settlementId)));
-  return go(`/homes/${homeId}`);
+  await attempt(`/homes/${homeId}/debts`, () => withUser((tx, user) => markPaid(tx, user.id, settlementId)));
+  return go(`/homes/${homeId}/debts`);
 }
 
 /** Host: every open debt of this home was paid outside the app — mark them all at once. */
 export async function markAllPaidAction(form: FormData) {
   const homeId = uuid.parse(form.get("homeId"));
-  await attempt(`/homes/${homeId}`, () =>
+  await attempt(`/homes/${homeId}/debts`, () =>
     withUser(async (tx, user) => {
       const [home] = await tx
         .select({ ownerId: schema.homes.ownerId })
@@ -178,7 +163,7 @@ export async function markAllPaidAction(form: FormData) {
       }
     }),
   );
-  return go(`/homes/${homeId}`);
+  return go(`/homes/${homeId}/debts`);
 }
 
 // ---------------------------------------------------------------- games
@@ -270,21 +255,28 @@ export async function deleteGameAction(form: FormData) {
 
 export async function houseRulesAction(form: FormData) {
   const homeId = uuid.parse(form.get("homeId"));
-  await attempt(`/homes/${homeId}`, () => withUser((tx) => setHouseRules(tx, homeId, String(form.get("houseRules") ?? ""))));
-  return go(`/homes/${homeId}`);
+  await attempt(`/homes/${homeId}/more#rules`, () => withUser((tx) => setHouseRules(tx, homeId, String(form.get("houseRules") ?? ""))));
+  return go(`/homes/${homeId}/more#rules`);
 }
 
 // ---------------------------------------------------------------- money settings
 
-/** Owner: change the home's currency label and shorthand scale (ریال/تومان + هزار/میلیون). */
+/** Owner: change the home's unit (ریال/تومان/دلار…) and how amounts are written (هزار/میلیون). */
 export async function moneySettingsAction(form: FormData) {
   const homeId = uuid.parse(form.get("homeId"));
-  const unit = z.enum(["toman", "rial", "usd", "eur", "custom"]).parse(String(form.get("unit") ?? "toman"));
-  const scale = z.enum(["1", "1000", "1000000"]).parse(String(form.get("scale") ?? "1"));
-  const custom = z.string().max(24).parse(String(form.get("customSuffix") ?? ""));
-  const locale = await getLocale();
-  if (unit === "custom" && !custom.trim()) return go(`/homes/${homeId}#money`, "INVALID");
-  const settings = moneySettingsOf(unit, Number(scale), custom, locale);
-  await attempt(`/homes/${homeId}#money`, () => withUser((tx) => updateMoneySettings(tx, homeId, settings)));
-  return go(`/homes/${homeId}#money`);
+  const back = `/homes/${homeId}/more#money`;
+  await attempt(back, () => {
+    const unit = unitField.parse(form.get("unit"));
+    const scale = scaleField.parse(form.get("scale"));
+    return withUser(async (tx) => {
+      const [home] = await tx
+        .select({ locale: schema.homes.locale, unitSuffix: schema.homes.unitSuffix })
+        .from(schema.homes)
+        .where(eq(schema.homes.id, homeId));
+      if (!home) throw new DomainError("NOT_FOUND");
+      // The unit is written in the home's own language: result cards and the bot use it too.
+      await updateMoneySettings(tx, homeId, moneySettingsOf(unit, scale, home.unitSuffix, home.locale));
+    });
+  });
+  return go(back);
 }

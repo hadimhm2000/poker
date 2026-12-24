@@ -1,5 +1,5 @@
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { Showdown } from "@/components/Showdown";
+import { CardBench } from "@/components/CardBench";
 
 export default async function ShowdownPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
@@ -8,8 +8,8 @@ export default async function ShowdownPage({ params }: { params: Promise<{ local
   return (
     <>
       <h1>{t("title")}</h1>
-      <p className="muted">{t("intro")}</p>
-      <Showdown />
+      <p className="muted tool-intro">{t("intro")}</p>
+      <CardBench />
     </>
   );
 }

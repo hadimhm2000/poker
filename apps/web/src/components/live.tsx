@@ -1,9 +1,11 @@
 "use client";
 
+import { Check, Ellipsis, Minus, Plus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { type HomeMoney, formatAmount, parseAmount, toInputValue } from "@/lib/format";
+import { fullAmount } from "@/lib/money-units";
 
 // ---------------------------------------------------------------- live refresh
 
@@ -196,30 +198,39 @@ const newKey = () => {
   return [hex.slice(0, 4).join(""), hex.slice(4, 6).join(""), hex.slice(6, 8).join(""), hex.slice(8, 10).join(""), hex.slice(10).join("")].join("-");
 };
 
-/** Rebuy/deduct amount field and cash-out input for one row of the host's table. */
+/**
+ * One seat of the host's table: a one-tap rebuy of the usual amount, the cash-out field, and (behind
+ * the dots) any other amount to add or take off.
+ */
 export function HostEntryControls({
   playerId,
+  name,
   defaultBuyIn,
   cashOut,
   home,
+  children,
 }: {
   playerId: string;
+  name: string;
   defaultBuyIn: number;
   cashOut: number | null;
   home: HomeMoney;
+  /** Shown with the extra amounts (taking an empty seat away). */
+  children?: React.ReactNode;
 }) {
   const t = useTranslations("game");
+  const tt = useTranslations("table");
   const tl = useTranslations("live");
+  const tm = useTranslations("money");
   const locale = useLocale();
   const { pending, enqueue } = useQueue();
   const [value, setValue] = useState(toInputValue(cashOut, home.unitDivisor));
   const [invalid, setInvalid] = useState(false);
-  // Prefilled with the game's default buy-in, so one tap still rebuys the default;
-  // the host can also type any other amount before tapping.
-  const [rebuyValue, setRebuyValue] = useState(defaultBuyIn > 0 ? toInputValue(defaultBuyIn, home.unitDivisor) : "");
-  const [rebuyInvalid, setRebuyInvalid] = useState(false);
+  const [open, setOpen] = useState(defaultBuyIn <= 0);
+  const [other, setOther] = useState("");
+  const [otherInvalid, setOtherInvalid] = useState(false);
   const mine = pending.filter((o) => "playerId" in o && o.playerId === playerId);
-  const waitingIn = mine.reduce((s, o) => (o.kind === "rebuy" || o.kind === "deduct" ? s + o.amount : s), 0);
+  const waitingIn = mine.reduce((s, o) => (o.kind === "rebuy" ? s + o.amount : o.kind === "deduct" ? s - o.amount : s), 0);
   const waitingOut = mine.filter((o) => o.kind === "cash_out").at(-1);
 
   // A new value from the server (another device, or our own change arriving) replaces the field.
@@ -228,83 +239,99 @@ export function HostEntryControls({
     setSynced(cashOut);
     setValue(toInputValue(cashOut, home.unitDivisor));
   }
+  const typed = value.trim() === "" ? null : parseAmount(value, home.unitDivisor);
+  const changed = value.trim() !== toInputValue(cashOut, home.unitDivisor);
+  const full = changed && typed ? (fullAmount(typed, home, locale) ?? formatAmount(typed, home, locale)) : null;
+  const otherAmount = other.trim() === "" ? null : parseAmount(other, home.unitDivisor);
+  const otherFull = otherAmount ? (fullAmount(otherAmount, home, locale) ?? formatAmount(otherAmount, home, locale)) : null;
 
-  // The same input feeds both buttons: "+" adds a rebuy, "−" takes the amount off
-  // (correcting a too-large rebuy, or chips taken off the table).
-  const submitRebuy = (e: React.FormEvent) => {
-    e.preventDefault();
-    const amount = parseAmount(rebuyValue.trim(), home.unitDivisor);
-    if (amount === null || amount <= 0) return setRebuyInvalid(true);
-    setRebuyInvalid(false);
-    enqueue({ kind: "rebuy", opKey: newKey(), playerId, amount });
+  const change = (kind: "rebuy" | "deduct") => {
+    if (!otherAmount || otherAmount <= 0) return setOtherInvalid(true);
+    setOtherInvalid(false);
+    enqueue({ kind, opKey: newKey(), playerId, amount: otherAmount });
+    setOther("");
+    if (defaultBuyIn > 0) setOpen(false);
   };
-
-  const submitDeduct = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const amount = parseAmount(rebuyValue.trim(), home.unitDivisor);
-    if (amount === null || amount <= 0) return setRebuyInvalid(true);
-    setRebuyInvalid(false);
-    enqueue({ kind: "deduct", opKey: newKey(), playerId, amount });
-  };
-
   const submitCashOut = (e: React.FormEvent) => {
     e.preventDefault();
-    const raw = value.trim();
-    const amount = raw === "" ? null : parseAmount(raw, home.unitDivisor);
-    if (raw !== "" && amount === null) return setInvalid(true);
+    if (value.trim() !== "" && typed === null) return setInvalid(true);
     setInvalid(false);
-    enqueue({ kind: "cash_out", opKey: newKey(), playerId, amount });
+    if (changed) enqueue({ kind: "cash_out", opKey: newKey(), playerId, amount: typed });
   };
 
   return (
-    <div className="row" style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 4 }}>
-      <form onSubmit={submitRebuy} className="row" style={{ flexWrap: "nowrap", gap: 4 }}>
-        <input
-          name="rebuyAmount"
-          inputMode="decimal"
-          value={rebuyValue}
-          onChange={(e) => setRebuyValue(e.target.value)}
-          style={{ maxWidth: 92 }}
-          dir="ltr"
-          placeholder={defaultBuyIn > 0 ? toInputValue(defaultBuyIn, home.unitDivisor) : t("rebuyAmount")}
-          title={defaultBuyIn > 0 ? formatAmount(defaultBuyIn, home, locale) : undefined}
-          aria-label={t("rebuyAmount")}
-          aria-invalid={rebuyInvalid || undefined}
-        />
-        <button className="btn small secondary" type="submit" title={t("rebuyAmount")}>
-          + {t("rebuy")}
+    <div className="controls">
+      <div className="rebuys">
+        {defaultBuyIn > 0 ? (
+          <button
+            className="btn secondary"
+            type="button"
+            aria-label={`${tt("rebuyOf", { amount: formatAmount(defaultBuyIn, home, locale) })}: ${name}`}
+            title={tt("rebuyOf", { amount: formatAmount(defaultBuyIn, home, locale) })}
+            onClick={() => enqueue({ kind: "rebuy", opKey: newKey(), playerId, amount: defaultBuyIn })}
+          >
+            <Plus className="size-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{t("rebuy")}</span>
+          </button>
+        ) : (
+          <span />
+        )}
+        <button className="btn secondary icon-btn" type="button" aria-expanded={open} onClick={() => setOpen(!open)} aria-label={`${tt("other")}: ${name}`}>
+          <Ellipsis aria-hidden="true" />
         </button>
-        <button className="btn small secondary" type="button" onClick={submitDeduct} title={t("deductHint")}>
-          − {t("deduct")}
-        </button>
-      </form>
-      {rebuyInvalid && (
-        <span className="badge loss" role="alert">
-          {t("invalidAmount")}
-        </span>
-      )}
-      {waitingIn > 0 && <span className="badge">{tl("waitingAmount", { amount: formatAmount(waitingIn, home, locale, true) })}</span>}
-      <form onSubmit={submitCashOut} className="row" style={{ flexWrap: "nowrap", gap: 4 }}>
+      </div>
+      <form onSubmit={submitCashOut} className="cashout">
         <input
           name="cashOut"
           inputMode="decimal"
+          autoComplete="off"
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          style={{ maxWidth: 110 }}
-          dir="ltr"
-          aria-label={t("cashOut")}
+          placeholder={t("cashOut")}
+          aria-label={`${t("cashOut")}: ${name}`}
           aria-invalid={invalid || undefined}
         />
-        <button className="btn small" type="submit">
-          {t("save")}
+        <button className={`btn icon-btn${changed ? "" : " secondary"}`} type="submit" disabled={!changed} aria-label={`${t("save")}: ${name}`}>
+          <Check aria-hidden="true" />
         </button>
       </form>
-      {invalid && (
-        <span className="badge loss" role="alert">
-          {t("invalidAmount")}
-        </span>
+      {(full || invalid || waitingIn !== 0 || waitingOut) && (
+        <div className="full small muted" role="status">
+          {invalid ? (
+            <span className="loss">{t("invalidAmount")}</span>
+          ) : waitingIn !== 0 ? (
+            tl("waitingAmount", { amount: formatAmount(waitingIn, home, locale, true) })
+          ) : waitingOut ? (
+            tl("waiting")
+          ) : (
+            `${t("cashOut")}: ${full}`
+          )}
+        </div>
       )}
-      {waitingOut && <span className="badge">{tl("waiting")}</span>}
+      {open && (
+        <div className="full extra">
+          <label>
+            {tt("other")}
+            <input inputMode="decimal" autoComplete="off" value={other} onChange={(e) => setOther(e.target.value)} aria-invalid={otherInvalid || undefined} />
+          </label>
+          {(otherFull || otherInvalid) && (
+            <span className={`small ${otherInvalid && !otherFull ? "loss" : "muted"}`} role="status">
+              {otherFull ? tm("fullIs", { amount: otherFull }) : t("invalidAmount")}
+            </span>
+          )}
+          <div className="row">
+            <button className="btn small" type="button" onClick={() => change("rebuy")}>
+              <Plus className="size-4" aria-hidden="true" />
+              {tt("add")}
+            </button>
+            <button className="btn small secondary" type="button" onClick={() => change("deduct")} title={t("deductHint")}>
+              <Minus className="size-4" aria-hidden="true" />
+              {tt("take")}
+            </button>
+            {children}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -321,11 +348,7 @@ export function AnswerRequest({ requestId }: { requestId: string }) {
       <button className="btn small" type="button" onClick={() => enqueue({ kind: "answer", opKey: newKey(), requestId, approve: true })}>
         {t("approve")}
       </button>
-      <button
-        className="btn small secondary"
-        type="button"
-        onClick={() => enqueue({ kind: "answer", opKey: newKey(), requestId, approve: false })}
-      >
+      <button className="btn small secondary" type="button" onClick={() => enqueue({ kind: "answer", opKey: newKey(), requestId, approve: false })}>
         {t("reject")}
       </button>
     </span>
@@ -363,11 +386,7 @@ export function CopyButton({ text, label, done }: { text: string; label: string;
     <button
       className="btn small secondary"
       type="button"
-      onClick={() =>
-        navigator.clipboard?.writeText
-          ? navigator.clipboard.writeText(text).then(markCopied, legacyCopy)
-          : legacyCopy()
-      }
+      onClick={() => (navigator.clipboard?.writeText ? navigator.clipboard.writeText(text).then(markCopied, legacyCopy) : legacyCopy())}
     >
       {copied ? done : label}
     </button>

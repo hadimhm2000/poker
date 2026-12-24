@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseCards } from "../src/cards";
-import { type PotPlayer, awardPots, buildPots, resolveHand, winnersFromCards } from "../src/sidepot";
+import { bestHand } from "../src/hand";
+import { type PotPlayer, awardPots, buildPots, resolveHand, winnersFromCards, winnersFromRanking } from "../src/sidepot";
 
 const P = (id: string, contributed: number, folded = false): PotPlayer => ({ id, contributed, folded });
 const seat = (players: PotPlayer[], button = players[0]!.id) => ({ seatOrder: players.map((p) => p.id), button });
@@ -139,4 +140,55 @@ describe("randomised invariants (200 hands)", () => {
       }
     });
   }
+});
+
+describe("winners from one ranking of hands", () => {
+  const players = [P("A", 100), P("B", 300), P("C", 500), P("D", 500), P("E", 50, true)];
+  const pots = buildPots(players);
+
+  it("gives every pot to the best hand when its owner covers them all", () => {
+    expect(winnersFromRanking(pots, [["C"]])).toEqual({ done: true, winners: [["C"], ["C"], ["C"]] });
+  });
+
+  it("asks again only for the pots the short all-in does not cover", () => {
+    expect(winnersFromRanking(pots, [["A"]])).toEqual({ done: false, winners: [["A"]], pot: 1, candidates: ["B", "C", "D"] });
+    expect(winnersFromRanking(pots, [["A"], ["B"]])).toEqual({ done: false, winners: [["A"], ["B"]], pot: 2, candidates: ["C", "D"] });
+    expect(winnersFromRanking(pots, [["A"], ["B"], ["D"]])).toEqual({ done: true, winners: [["A"], ["B"], ["D"]] });
+  });
+
+  it("splits a pot only between the tied players who cover it", () => {
+    expect(winnersFromRanking(pots, [["A", "C"]])).toEqual({ done: true, winners: [["A", "C"], ["C"], ["C"]] });
+  });
+
+  it("starts by asking about the main pot, and needs no answer for an uncalled bet", () => {
+    expect(winnersFromRanking(pots, [])).toEqual({ done: false, winners: [], pot: 0, candidates: ["A", "B", "C", "D"] });
+    const heads = buildPots([P("A", 100), P("B", 400)]);
+    expect(winnersFromRanking(heads, [["A"]])).toEqual({ done: true, winners: [["A"], ["B"]] });
+  });
+
+  it("agrees with the hand engine on random all-ins", () => {
+    const deck = "23456789TJQKA".split("").flatMap((r) => ["s", "h", "d", "c"].map((x) => r + x));
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let k = 0; k < 200; k++) {
+      const cards = [...deck].sort(() => rnd() - 0.5);
+      const n = 2 + Math.floor(rnd() * 5);
+      const ps = Array.from({ length: n }, (_, i) => P(`p${i}`, (1 + Math.floor(rnd() * 8)) * 50));
+      const board = parseCards(cards.slice(0, 5));
+      const holes = new Map(ps.map((p, i) => [p.id, parseCards(cards.slice(5 + i * 2, 7 + i * 2))]));
+      const ps2 = buildPots(ps);
+      const ranking = [...ps]
+        .map((p) => ({ id: p.id, score: bestHand("holdem", holes.get(p.id)!, board).score }))
+        .sort((a, b) => b.score - a.score)
+        .reduce<{ score: number; ids: string[] }[]>((acc, x) => {
+          if (acc.at(-1)?.score === x.score) acc.at(-1)!.ids.push(x.id);
+          else acc.push({ score: x.score, ids: [x.id] });
+          return acc;
+        }, [])
+        .map((g) => g.ids);
+      const got = winnersFromRanking(ps2, ranking);
+      expect(got.done).toBe(true);
+      expect(got.winners.map((w) => [...w].sort())).toEqual(winnersFromCards(ps2, "holdem", board, holes).map((w) => [...w].sort()));
+    }
+  });
 });

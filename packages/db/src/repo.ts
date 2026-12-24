@@ -57,7 +57,7 @@ export const moneySettingsInput = z.object({
   /** ISO 4217 code, or null when the home uses a free-form unit (تومان has no code). */
   currency: z.string().regex(/^[A-Z]{3}$/).nullable(),
   unitSuffix: z.string().max(24).default(""),
-  unitDivisor: z.number().int().refine((n) => [1, 1000, 1000000].includes(n), "1, 1000 or 1000000"),
+  unitDivisor: z.number().int().refine((n) => [1, 100, 1000, 1000000].includes(n), "1, 100, 1000 or 1000000"),
 });
 
 /**
@@ -548,4 +548,50 @@ export async function importGame(tx: Tx, userId: string, input: z.input<typeof i
 export async function homePlan(tx: Tx, homeId: string): Promise<"free" | "pro" | null> {
   const r = await tx.execute<{ plan: "free" | "pro" | null }>(sql`SELECT app.home_plan(${id.parse(homeId)}) AS plan`);
   return r[0]?.plan ?? null;
+}
+
+export interface GameSummary {
+  id: string;
+  number: number | null;
+  status: "draft" | "live" | "closed";
+  /** When it was closed, or created while it is still open. */
+  at: Date;
+  pot: number;
+  /** Player ids at the table (a merged duplicate counts as the player it was merged into). */
+  players: string[];
+  /** The night's biggest winner, if anyone won. */
+  top: { playerId: string; net: number } | null;
+}
+
+/** Every game of a home, newest first, with its pot and biggest winner: one row per game. */
+export async function gameSummaries(tx: Tx, homeId: string): Promise<GameSummary[]> {
+  const net = sql`${gameEntries.cashOut} - ${gameEntries.totalIn}`;
+  const rows = await tx
+    .select({
+      id: games.id,
+      number: games.number,
+      status: games.status,
+      closedAt: games.closedAt,
+      createdAt: games.createdAt,
+      pot: sql<string>`coalesce(sum(${gameEntries.totalIn}), 0)`,
+      players: sql<string[]>`coalesce(array_agg(${resolvedId}::text ORDER BY ${gameEntries.totalIn} DESC, ${players.displayName}) FILTER (WHERE ${gameEntries.playerId} IS NOT NULL), '{}')`,
+      topId: sql<string | null>`(array_agg(${resolvedId}::text ORDER BY ${net} DESC, ${players.displayName}) FILTER (WHERE ${net} > 0))[1]`,
+      topNet: sql<string | null>`max(${net}) FILTER (WHERE ${net} > 0)`,
+    })
+    .from(games)
+    .leftJoin(gameEntries, eq(gameEntries.gameId, games.id))
+    .leftJoin(players, eq(players.id, gameEntries.playerId))
+    .leftJoin(kept, eq(kept.id, players.mergedInto))
+    .where(eq(games.homeId, id.parse(homeId)))
+    .groupBy(games.id)
+    .orderBy(desc(sql`coalesce(${games.closedAt}, ${games.createdAt})`), desc(games.number));
+  return rows.map((r) => ({
+    id: r.id,
+    number: r.number,
+    status: r.status,
+    at: r.closedAt ?? r.createdAt,
+    pot: Number(r.pot),
+    players: r.players,
+    top: r.topId ? { playerId: r.topId, net: Number(r.topNet) } : null,
+  }));
 }

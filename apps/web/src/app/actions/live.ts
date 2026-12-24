@@ -2,34 +2,16 @@
 
 import { claimPlayer, ensureJoinInvite, joinGame, requestRebuy, schema } from "@poker/db";
 import { eq } from "@poker/db";
-import { getLocale } from "next-intl/server";
-import { unstable_rethrow } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
-import { redirect } from "@/i18n/navigation";
+import { attempt, go } from "@/lib/action-nav";
 import { sha256 } from "@/lib/crypto";
 import { parseAmount } from "@/lib/format";
 import { joinTokenHash } from "@/lib/live";
-import { errorCode, withUser } from "@/lib/session";
+import { withUser } from "@/lib/session";
 import { notifyRebuyRequest } from "@/telegram/notify";
 
 const uuid = z.string().uuid();
-
-async function go(path: string, error?: string): Promise<never> {
-  const locale = await getLocale();
-  const sep = path.includes("?") ? "&" : "?";
-  return redirect({ href: error ? `${path}${sep}error=${error}` : path, locale });
-}
-
-async function attempt<T>(path: string, fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof z.ZodError) return go(path, "INVALID");
-    unstable_rethrow(e);
-    return go(path, errorCode(e));
-  }
-}
 
 /** Host: make (or reuse) the game's join link so the QR code can be shown. */
 export async function makeJoinLinkAction(form: FormData) {

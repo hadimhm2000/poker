@@ -1,7 +1,9 @@
 import { history, historyQuery, schema } from "@poker/db";
 import { eq } from "@poker/db";
+import { ChevronDown, Search } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
+import { HomeHead } from "@/components/home/HomeHead";
 import { Link } from "@/i18n/navigation";
 import { formatAmount, formatDate, normalizeDigits, parseAmount } from "@/lib/format";
 import { withUser } from "@/lib/session";
@@ -20,7 +22,7 @@ export default async function History({ params, searchParams }: { params: Promis
     const [home] = await tx.select().from(schema.homes).where(eq(schema.homes.id, homeId));
     if (!home) return null;
     const num = q.number ? Number(normalizeDigits(q.number)) : undefined;
-    const minAbs = q.min ? parseAmount(q.min, home.unitDivisor) ?? undefined : undefined;
+    const minAbs = q.min ? (parseAmount(q.min, home.unitDivisor) ?? undefined) : undefined;
     const parsed = historyQuery.safeParse({
       homeIds: [homeId],
       player: q.player || undefined,
@@ -40,46 +42,51 @@ export default async function History({ params, searchParams }: { params: Promis
 
   return (
     <>
-      <p className="small">
-        <Link href={`/homes/${home.id}`}>← {home.name}</Link>
-      </p>
+      <HomeHead homeId={home.id} active="more" />
       <h1>{t("title")}</h1>
-      <form className="card grid" method="get">
-        <label>
-          {t("player")}
-          <input name="player" defaultValue={q.player} maxLength={40} />
-        </label>
-        <label>
-          {t("from")}
-          <input type="date" name="from" defaultValue={q.from} />
-        </label>
-        <label>
-          {t("to")}
-          <input type="date" name="to" defaultValue={q.to} />
-        </label>
-        <label>
-          {t("number")}
-          <input name="number" inputMode="numeric" defaultValue={q.number} dir="ltr" />
-        </label>
-        <label>
-          {t("outcome")}
-          <select name="outcome" defaultValue={q.outcome ?? ""}>
-            <option value="">{t("any")}</option>
-            <option value="win">{t("win")}</option>
-            <option value="loss">{t("loss")}</option>
-            <option value="even">{t("even")}</option>
-          </select>
-        </label>
-        <label>
-          {t("minAmount")}
-          <input name="min" inputMode="decimal" defaultValue={q.min} dir="ltr" />
-        </label>
-        <div>
-          <button className="btn" type="submit">
-            {t("search")}
-          </button>
-        </div>
-      </form>
+      <details className="fold" open={Object.values(q).some(Boolean)}>
+        <summary>
+          <Search aria-hidden="true" />
+          {t("search")}
+          <ChevronDown className="caret" aria-hidden="true" />
+        </summary>
+        <form className="body grid" method="get">
+          <label>
+            {t("player")}
+            <input name="player" defaultValue={q.player} maxLength={40} />
+          </label>
+          <label>
+            {t("from")}
+            <input type="date" name="from" defaultValue={q.from} />
+          </label>
+          <label>
+            {t("to")}
+            <input type="date" name="to" defaultValue={q.to} />
+          </label>
+          <label>
+            {t("number")}
+            <input name="number" inputMode="numeric" defaultValue={q.number} dir="ltr" />
+          </label>
+          <label>
+            {t("outcome")}
+            <select name="outcome" defaultValue={q.outcome ?? ""}>
+              <option value="">{t("any")}</option>
+              <option value="win">{t("win")}</option>
+              <option value="loss">{t("loss")}</option>
+              <option value="even">{t("even")}</option>
+            </select>
+          </label>
+          <label>
+            {t("minAmount")}
+            <input name="min" inputMode="decimal" defaultValue={q.min} dir="ltr" />
+          </label>
+          <div>
+            <button className="btn" type="submit">
+              {t("search")}
+            </button>
+          </div>
+        </form>
+      </details>
 
       <section className="card table-wrap">
         {rows.length === 0 ? (

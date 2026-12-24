@@ -40,12 +40,21 @@ export interface MoneyFormat {
 export function formatMoney(amount: Money, fmt: MoneyFormat): string {
   const divisor = fmt.divisor ?? 1;
   const value = amount / divisor;
-  const opts: Intl.NumberFormatOptions = { maximumFractionDigits: divisor === 1 ? 0 : 1 };
+  // Every digit of the stored amount stays visible: 1,250,000 in a "million" home is 1.25, never
+  // a rounded 1.3 (rounded amounts stop adding up to the pot).
+  const opts: Intl.NumberFormatOptions = { maximumFractionDigits: fractionDigits(divisor) };
   if (fmt.signed) opts.signDisplay = "exceptZero";
   if (fmt.currency && !fmt.suffix) {
     opts.style = "currency";
     opts.currency = fmt.currency;
   }
   const text = new Intl.NumberFormat(fmt.locale, opts).format(value);
-  return fmt.suffix ? `${text}${fmt.suffix}` : text;
+  if (!fmt.suffix) return text;
+  // "2,980k" stays joined; a unit word ("200 Toman", "200 thousand toman") needs a space.
+  return [...fmt.suffix].length > 1 ? `${text}\u00a0${fmt.suffix}` : `${text}${fmt.suffix}`;
+}
+
+/** How many decimals an amount can need when shown divided by `divisor` (1000 gives 3). */
+export function fractionDigits(divisor: number): number {
+  return divisor <= 1 ? 0 : Math.min(6, Math.ceil(Math.log10(divisor)));
 }

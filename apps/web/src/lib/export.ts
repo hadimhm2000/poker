@@ -1,7 +1,7 @@
 import "server-only";
 import { HANDS, type HomeBestHandRow } from "@poker/db";
 import type { ResultRow } from "@poker/domain";
-import { formatMoney, homeStats } from "@poker/domain";
+import { formatMoney, fractionDigits, homeStats } from "@poker/domain";
 import ExcelJS from "exceljs";
 import { getTranslations } from "next-intl/server";
 import { dir } from "@/i18n/routing";
@@ -11,22 +11,25 @@ import { appendCharts } from "./export-charts";
 /** Spreadsheet cells that start with these are treated as formulas by Excel (CSV injection). */
 const safeText = (s: string) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
 
+/** As many decimals as an amount can have in this home's unit, so Excel shows what the site shows. */
+const decimalsOf = (divisor: number) => (divisor > 1 ? `.${"#".repeat(fractionDigits(divisor))}` : "");
+
 function numFmt(home: HomeMoney) {
-  const decimals = home.unitDivisor > 1 ? ".##" : "";
+  const decimals = decimalsOf(home.unitDivisor);
   const suffix = home.unitSuffix ? `"${home.unitSuffix.replace(/"/g, "")}"` : "";
   return `#,##0${decimals}${suffix};-#,##0${decimals}${suffix}`;
 }
 
 /** Money format that colors wins green and losses red, like the reference workbook. */
 function netFmt(home: HomeMoney) {
-  const decimals = home.unitDivisor > 1 ? ".##" : "";
+  const decimals = decimalsOf(home.unitDivisor);
   const suffix = home.unitSuffix ? `"${home.unitSuffix.replace(/"/g, "")}"` : "";
   return `[Color10]\\+#,##0${decimals}${suffix};[Red]\\-#,##0${decimals}${suffix};0${decimals}${suffix}`;
 }
 
 /** Always-positive money with a leading plus, for "biggest win" style values. */
 function plusFmt(home: HomeMoney) {
-  const decimals = home.unitDivisor > 1 ? ".##" : "";
+  const decimals = decimalsOf(home.unitDivisor);
   const suffix = home.unitSuffix ? `"${home.unitSuffix.replace(/"/g, "")}"` : "";
   return `\\+#,##0${decimals}${suffix}`;
 }

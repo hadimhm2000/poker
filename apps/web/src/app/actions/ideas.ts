@@ -11,34 +11,15 @@ import {
   setRequireConfirmation,
   startDraw,
 } from "@poker/db";
-import { getLocale } from "next-intl/server";
-import { unstable_rethrow } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
-import { redirect } from "@/i18n/navigation";
-import { errorCode, withUser } from "@/lib/session";
+import { attempt, go } from "@/lib/action-nav";
+import { withUser } from "@/lib/session";
 import { notifyDraw } from "@/telegram/notify";
 
 // Special ideas: companion referee, fair draw, cross-home netting, home options.
 
 const uuid = z.string().uuid();
-
-async function go(path: string, error?: string): Promise<never> {
-  const locale = await getLocale();
-  const [base, hash] = path.split("#");
-  const sep = base!.includes("?") ? "&" : "?";
-  return redirect({ href: `${error ? `${base}${sep}error=${error}` : base}${hash ? `#${hash}` : ""}`, locale });
-}
-
-async function attempt<T>(path: string, fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof z.ZodError) return go(path, "INVALID");
-    unstable_rethrow(e);
-    return go(path, errorCode(e));
-  }
-}
 
 const notify = (drawId: string) => after(() => notifyDraw(drawId).catch((e: unknown) => console.error("telegram notify failed", e)));
 
@@ -94,30 +75,30 @@ export async function proposeNettingAction(form: FormData) {
   const homeId = uuid.parse(form.get("homeId"));
   const mine = uuid.parse(form.get("mine"));
   const theirs = uuid.parse(form.get("theirs"));
-  await attempt(`/homes/${homeId}#netting`, () => withUser((tx) => proposeNetting(tx, mine, theirs)));
-  return go(`/homes/${homeId}#netting`);
+  await attempt(`/homes/${homeId}/debts#netting`, () => withUser((tx) => proposeNetting(tx, mine, theirs)));
+  return go(`/homes/${homeId}/debts#netting`);
 }
 
 export async function answerNettingAction(form: FormData) {
   const homeId = uuid.parse(form.get("homeId"));
   const proposalId = uuid.parse(form.get("proposalId"));
   const accept = form.get("answer") === "accept";
-  await attempt(`/homes/${homeId}#netting`, () => withUser((tx) => answerNetting(tx, proposalId, accept)));
-  return go(`/homes/${homeId}#netting`);
+  await attempt(`/homes/${homeId}/debts#netting`, () => withUser((tx) => answerNetting(tx, proposalId, accept)));
+  return go(`/homes/${homeId}/debts#netting`);
 }
 
 export async function cancelNettingAction(form: FormData) {
   const homeId = uuid.parse(form.get("homeId"));
   const proposalId = uuid.parse(form.get("proposalId"));
-  await attempt(`/homes/${homeId}#netting`, () => withUser((tx) => cancelNetting(tx, proposalId)));
-  return go(`/homes/${homeId}#netting`);
+  await attempt(`/homes/${homeId}/debts#netting`, () => withUser((tx) => cancelNetting(tx, proposalId)));
+  return go(`/homes/${homeId}/debts#netting`);
 }
 
 // ---------------------------------------------------------------- home options
 
 export async function homeOptionsAction(form: FormData) {
   const homeId = uuid.parse(form.get("homeId"));
-  await attempt(`/homes/${homeId}#options`, () =>
+  await attempt(`/homes/${homeId}/more#options`, () =>
     withUser(async (tx) => {
       await setHomeSettings(tx, homeId, {
         goodPayerIndex: form.get("goodPayerIndex") === "on",
@@ -127,5 +108,5 @@ export async function homeOptionsAction(form: FormData) {
       await setRequireConfirmation(tx, homeId, form.get("requireConfirmation") === "on");
     }),
   );
-  return go(`/homes/${homeId}#options`);
+  return go(`/homes/${homeId}/more#options`);
 }

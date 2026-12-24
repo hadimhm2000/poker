@@ -45,5 +45,7 @@ export function errorCode(e: unknown): string {
   if (/already settled/.test(text)) return "ALREADY_SETTLED";
   if (/players_home_name_idx|duplicate key/.test(text)) return "DUPLICATE";
   if (/row-level security|permission denied|not allowed/.test(text)) return "FORBIDDEN";
+  // Nothing the interface can explain: keep the real reason in the server log.
+  console.error("unexpected error", e);
   return "ERROR";
 }

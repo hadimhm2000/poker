@@ -5,19 +5,13 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { cancelNightAction, createNightAction, rsvpAction } from "@/app/actions/nights";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { LocalDateTime } from "@/components/LocalDateTime";
-import { Link } from "@/i18n/navigation";
+import { HomeHead } from "@/components/home/HomeHead";
 import { formatDate } from "@/lib/format";
 import { withUser } from "@/lib/session";
 
 const ANSWERS = ["yes", "maybe", "no"] as const;
 
-export default async function Nights({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ homeId: string }>;
-  searchParams: Promise<{ error?: string }>;
-}) {
+export default async function Nights({ params, searchParams }: { params: Promise<{ homeId: string }>; searchParams: Promise<{ error?: string }> }) {
   const { homeId } = await params;
   const { error } = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(homeId)) notFound();
@@ -36,9 +30,7 @@ export default async function Nights({
 
   return (
     <>
-      <p className="small">
-        <Link href={`/homes/${home.id}`}>← {home.name}</Link>
-      </p>
+      <HomeHead homeId={home.id} active="more" />
       <h1>{t("title")}</h1>
       <ErrorNotice code={error} />
 
@@ -64,14 +56,7 @@ export default async function Nights({
               <input type="hidden" name="homeId" value={home.id} />
               <input type="hidden" name="nightId" value={n.id} />
               {ANSWERS.map((a) => (
-                <button
-                  key={a}
-                  className={`btn small ${mine === a ? "" : "secondary"}`}
-                  type="submit"
-                  name="answer"
-                  value={a}
-                  aria-pressed={mine === a}
-                >
+                <button key={a} className={`btn small ${mine === a ? "" : "secondary"}`} type="submit" name="answer" value={a} aria-pressed={mine === a}>
                   {t(`rsvp_${a}`)}
                 </button>
               ))}

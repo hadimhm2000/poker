@@ -12,6 +12,16 @@ it, ru, es; Persian and Arabic right-to-left). The app never holds or moves mone
 | `packages/db` | PostgreSQL schema (`migrations/*.sql` is the source of truth), Row Level Security, freeze triggers, append-only audit log, plan limits, and the repository functions (`closeGame`, `history`, ...). |
 | `apps/web` | Next.js 16 app: sign-in with Argon2id and optional TOTP, homes, players, invites, live game entry, close and freeze, ledger, history search, side pot and "who wins?" tools. |
 
+### Interface (`apps/web`)
+
+* `src/app/globals.css` holds the design tokens (light and dark) and their shadcn/ui names; `app.css` the general
+  rules, `table.css` the felt, chips, seats, months and cards. Tailwind utilities load last, without its reset.
+* shadcn/ui components live in `src/components/ui` (`components.json` is set up with `rtl`); `.mcp.json` connects its
+  MCP server to Claude Code. Only the components in use are kept: `pnpm dlx shadcn@latest add <name>` adds more.
+* A home has five sections: `/homes/<id>` (tonight and games by month), `/debts`, `/players`, `/stats`, `/more`.
+  Every page of a home starts with `HomeHead`.
+* Amounts are typed in `MoneyInput` and units picked in `MoneyUnitFields`; the unit list is `src/lib/money-units.ts`.
+
 ## Security model (short)
 
 * Every request runs in a transaction as the `app_user` role with `app.user_id` set, so RLS

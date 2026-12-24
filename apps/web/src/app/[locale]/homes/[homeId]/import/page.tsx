@@ -2,7 +2,7 @@ import { eq, schema } from "@poker/db";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { ImportForm } from "@/components/ImportForm";
-import { Link } from "@/i18n/navigation";
+import { HomeHead } from "@/components/home/HomeHead";
 import { withUser } from "@/lib/session";
 
 export default async function ImportPage({ params }: { params: Promise<{ homeId: string }> }) {
@@ -13,9 +13,7 @@ export default async function ImportPage({ params }: { params: Promise<{ homeId:
   if (!home) notFound();
   return (
     <>
-      <p className="small">
-        <Link href={`/homes/${home.id}`}>← {home.name}</Link>
-      </p>
+      <HomeHead homeId={home.id} active="more" />
       <h1>{t("title")}</h1>
       <p className="muted">{t("intro")}</p>
       <ImportForm homeId={home.id} divisor={home.unitDivisor} suffix={home.unitSuffix} />

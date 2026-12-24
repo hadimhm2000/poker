@@ -18,6 +18,8 @@ export function formatAmount(amount: number, home: HomeMoney, locale: string, si
   });
 }
 
+export const formatNumber = (n: number, locale: string) => new Intl.NumberFormat(locale).format(n);
+
 /** Accepts Persian and Arabic-Indic digits and common thousands separators. */
 export function normalizeDigits(input: string): string {
   const s = input
@@ -31,11 +33,22 @@ export function normalizeDigits(input: string): string {
   return /^\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, "") : s;
 }
 
-/** Parse a typed amount into the stored integer, or null when it is not a valid amount. */
+/**
+ * Parse a typed amount into the stored integer, or null when it is not a valid amount.
+ *
+ * In a home that types in thousands or millions, one dot is always a decimal point: "1.250" there
+ * is one and a quarter million, and an amount we put in a field ourselves ("37.125") must come back
+ * as the same amount, not a thousand times more. An amount finer than the smallest unit is refused
+ * rather than silently rounded.
+ */
 export function parseAmount(input: string, divisor: number): number | null {
-  const s = normalizeDigits(input.trim());
+  const typed = input.trim();
+  const oneDot = divisor > 1 && (typed.match(/[.٫]/g)?.length ?? 0) === 1;
+  const s = oneDot ? typed.split(/[.٫]/).map(normalizeDigits).join(".") : normalizeDigits(typed);
   if (!/^\d+(\.\d+)?$/.test(s)) return null;
-  const value = Math.round(Number(s) * divisor);
+  const exact = Number(s) * divisor;
+  const value = Math.round(exact);
+  if (Math.abs(exact - value) > 1e-6 * Math.max(1, value / 1e6)) return null;
   return Number.isSafeInteger(value) ? value : null;
 }
 

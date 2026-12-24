@@ -141,6 +141,33 @@ export function winnersFromCards(
   });
 }
 
+export type RankedWinners =
+  /** Every pot has its winners. */
+  | { done: true; winners: string[][] }
+  /** Some pot is still open: ask who has the best hand among `candidates` and add them to the ranking. */
+  | { done: false; winners: string[][]; pot: number; candidates: string[] };
+
+/**
+ * Winners of every pot from one simple answer, "who has the best hand?", repeated only while needed.
+ *
+ * `ranking` lists groups of tied players, best hand first. The best hand wins every pot its owner
+ * covers, so a pot goes to the first group with an eligible player in it. A pot nobody in the ranking
+ * covers (the best hand was all-in for less) asks for the best hand among that pot's own players.
+ */
+export function winnersFromRanking(pots: readonly Pot[], ranking: readonly (readonly string[])[]): RankedWinners {
+  const winners: string[][] = [];
+  for (const pot of pots) {
+    if (pot.eligible.length === 1) {
+      winners.push([...pot.eligible]);
+      continue;
+    }
+    const group = ranking.map((g) => g.filter((id) => pot.eligible.includes(id))).find((g) => g.length > 0);
+    if (!group) return { done: false, winners, pot: pot.index, candidates: [...pot.eligible] };
+    winners.push(group);
+  }
+  return { done: true, winners };
+}
+
 export interface SidePotResult {
   pots: Pot[];
   total: Money;

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type CloseBlocker, closeBlockers, deriveStatus, liveTotals, netResults, settle } from "@poker/domain";
 import { gameStory, gameBestHands, latestDraw, listRulings, pendingRequests, schema } from "@poker/db";
 import { and, eq, gt, isNull, sql } from "@poker/db";
+import { ArrowLeft, ArrowRight, ChevronDown, Dices, Gavel, Lock, QrCode, Spade, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { addToGameAction, closeGameAction, confirmResultAction, deleteGameAction, removeFromGameAction } from "@/app/actions/homes";
@@ -9,13 +10,15 @@ import { recordBestHandAction, deleteBestHandAction } from "@/app/actions/bestha
 import { startDrawAction } from "@/app/actions/ideas";
 import { claimPlayerAction, makeJoinLinkAction, requestRebuyAction } from "@/app/actions/live";
 import { ErrorNotice } from "@/components/ErrorNotice";
+import { Chip } from "@/components/Chip";
+import { MoneyInput } from "@/components/MoneyInput";
 import { PlayerName } from "@/components/PlayerName";
 import { Ruling } from "@/components/Ruling";
 import { RefereeForm } from "@/components/ideas";
 import { ShareCard } from "@/components/ShareCard";
 import { AnswerRequest, CopyButton, HostEntryControls, HostQueue, LiveRefresh } from "@/components/live";
 import { Link } from "@/i18n/navigation";
-import { formatAmount, formatDate, toInputValue } from "@/lib/format";
+import { formatAmount, formatDate } from "@/lib/format";
 import { appOrigin, joinToken, qrDataUrl } from "@/lib/live";
 import { openPayment } from "@/lib/payment";
 import { withUser } from "@/lib/session";
@@ -38,6 +41,8 @@ export default async function GamePage({
   const ti = await getTranslations("ideas");
   const tp = await getTranslations("people");
   const tb = await getTranslations("besthand");
+  const tt = await getTranslations("table");
+  const tq = await getTranslations("hq");
 
   const data = await withUser(async (tx, user) => {
     const [game] = await tx.select().from(schema.games).where(eq(schema.games.id, gameId));
@@ -141,87 +146,89 @@ export default async function GamePage({
     </section>
   );
 
+  const waiting = players.filter((p) => !inGame.has(p.id) && !p.mergedInto);
   const table = (
-    <section className="card table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>{t("player")}</th>
-            <th className="end">{t("in")}</th>
-            <th className="end">{t("cashOut")}</th>
-            <th className="end">{t("net")}</th>
-            {canWrite && <th />}
-          </tr>
-        </thead>
-        <tbody>
-          {entries.map((e) => {
-            const net = e.cashOut === null ? null : e.cashOut - e.totalIn;
-            const p = byId.get(e.playerId);
-            return (
-              <tr key={e.playerId} className={p?.userId === userId ? "me" : undefined}>
-                <td>
-                  <PlayerName name={name.get(e.playerId) ?? "?"} avatar={p?.avatar} /> {e.confirmedAt && <span className="badge">{t("confirmed")}</span>}
-                </td>
-                <td className="end num">{money(e.totalIn)}</td>
-                <td className="end">
-                  {canWrite ? (
-                    <HostEntryControls playerId={e.playerId} defaultBuyIn={game.defaultBuyIn} cashOut={e.cashOut} home={moneyHome} />
-                  ) : (
-                    <span className="num">{e.cashOut === null ? "—" : money(e.cashOut)}</span>
+    <section className="card" aria-label={t("player")}>
+      {entries.length === 0 && <p className="muted">{canWrite ? tt("emptyTable") : t("waitingHost")}</p>}
+      {[...entries]
+        // On a finished game the winners come first; a live table keeps its order, so nothing jumps.
+        .sort((a, b) =>
+          game.status === "closed"
+            ? (b.cashOut ?? 0) - b.totalIn - ((a.cashOut ?? 0) - a.totalIn)
+            : (name.get(a.playerId) ?? "").localeCompare(name.get(b.playerId) ?? "", locale),
+        )
+        .map((e) => {
+          const net = e.cashOut === null ? null : e.cashOut - e.totalIn;
+          const p = byId.get(e.playerId);
+          const who = name.get(e.playerId) ?? "?";
+          return (
+            <article key={e.playerId} className={`seat${canWrite ? " host" : ""}${p?.userId === userId ? " me" : ""}`}>
+              <div className="top">
+                <Chip id={e.playerId} name={who} avatar={p?.avatar} size={44} />
+                <div className="grow">
+                  <strong className="name">
+                    <bdi>{who}</bdi>
+                  </strong>{" "}
+                  {e.confirmedAt && <span className="badge">{t("confirmed")}</span>}
+                  <small>
+                    <span className="nowrap">{tt("put", { amount: money(e.totalIn) })}</span>
+                    {!canWrite && e.cashOut !== null && <span className="nowrap">{tt("took", { amount: money(e.cashOut) })}</span>}
+                  </small>
+                </div>
+                <span className={`net num ${net === null ? "muted" : net > 0 ? "win" : net < 0 ? "loss" : ""}`}>{net === null ? "—" : money(net, true)}</span>
+              </div>
+              {canWrite && (
+                <HostEntryControls playerId={e.playerId} name={who} defaultBuyIn={game.defaultBuyIn} cashOut={e.cashOut} home={moneyHome}>
+                  {e.totalIn === 0 && (
+                    <button className="btn small danger" type="submit" form={`remove-${e.playerId}`}>
+                      {tp("remove")}
+                    </button>
                   )}
-                </td>
-                <td className={`end num ${net === null ? "" : net > 0 ? "win" : net < 0 ? "loss" : ""}`}>
-                  {net === null ? "—" : money(net, true)}
-                </td>
-                {canWrite && (
-                  <td className="end">
-                    {e.totalIn === 0 && (
-                      <form action={removeFromGameAction}>
-                        <input type="hidden" name="gameId" value={game.id} />
-                        <input type="hidden" name="playerId" value={e.playerId} />
-                        <button className="linklike" type="submit" aria-label={tp("remove")}>
-                          ×
-                        </button>
-                      </form>
-                    )}
-                  </td>
-                )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                </HostEntryControls>
+              )}
+              {canWrite && e.totalIn === 0 && (
+                <form id={`remove-${e.playerId}`} action={removeFromGameAction} hidden>
+                  <input type="hidden" name="gameId" value={game.id} />
+                  <input type="hidden" name="playerId" value={e.playerId} />
+                </form>
+              )}
+            </article>
+          );
+        })}
 
-      {canWrite && players.some((p) => !inGame.has(p.id) && !p.mergedInto) && (
-        <form action={addToGameAction} className="row" style={{ marginBlockStart: 12 }}>
-          <input type="hidden" name="gameId" value={game.id} />
-          <select name="playerId" style={{ width: "auto" }} aria-label={t("player")} required>
-            {players
-              .filter((p) => !inGame.has(p.id) && !p.mergedInto)
-              .map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.displayName}
-                </option>
-              ))}
-          </select>
-          <button className="btn secondary" type="submit">
-            {t("addToGame")} ({money(game.defaultBuyIn)})
-          </button>
-        </form>
+      {canWrite && waiting.length > 0 && (
+        <div className="sit">
+          <p className="small muted">{tt("seatThem", { amount: money(game.defaultBuyIn) })}</p>
+          <div className="picks">
+            {waiting.map((p) => (
+              <form key={p.id} action={addToGameAction}>
+                <input type="hidden" name="gameId" value={game.id} />
+                <input type="hidden" name="playerId" value={p.id} />
+                <button className="pick seat-pick" type="submit">
+                  <Chip id={p.id} name={p.displayName} avatar={p.avatar} size={28} />
+                  <bdi>{p.displayName}</bdi>
+                </button>
+              </form>
+            ))}
+          </div>
+        </div>
       )}
     </section>
   );
+  const share = totals.pot > 0 ? Math.min(1, totals.cashedOut / totals.pot) : 0;
 
   return (
     <>
-      <p className="small">
-        <Link href={`/homes/${home.id}`}>← {home.name}</Link>
-      </p>
+      <Link href={`/homes/${home.id}`} className="back-link">
+        <ArrowRight className="size-4 ltr:rotate-180" aria-hidden="true" />
+        {home.name}
+      </Link>
       <h1>
         {game.number ? t("title", { number: new Intl.NumberFormat(locale).format(game.number) }) : t("untitled")}{" "}
-        <span className={`badge ${game.status === "closed" ? "closed" : "live"}`}>{t(`status_${status}`)}</span>
+        <span className={`badge ${game.status === "closed" ? "closed" : "live"}`} style={{ fontFamily: "var(--font)", verticalAlign: "middle" }}>
+          {t(`status_${status}`)}
+        </span>
       </h1>
-      {isLive && <LiveRefresh gameId={game.id} />}
       <ErrorNotice code={error} />
       {game.status === "closed" && (
         <div className="alert">
@@ -229,402 +236,449 @@ export default async function GamePage({
         </div>
       )}
 
-      <div className="stats" style={{ marginBlockEnd: 16 }}>
-        <div className="stat">
-          <div className="label">{t("pot")}</div>
-          <div className="value num">{money(totals.pot)}</div>
+      <section className="pot-board">
+        <div className="line">
+          <span className="cap">{t("pot")}</span>
+          {isLive && <LiveRefresh gameId={game.id} />}
         </div>
-        <div className="stat">
-          <div className="label">{t("cashedOut")}</div>
-          <div className="value num">{money(totals.cashedOut)}</div>
-        </div>
-        <div className="stat">
-          <div className="label">{t("difference")}</div>
-          <div className={`value num ${totals.difference === 0 ? "" : "loss"}`}>{money(totals.difference, true)}</div>
-        </div>
-      </div>
-
-      {canWrite ? (
-        <HostQueue gameId={game.id}>
-          {requestList}
-          {table}
-        </HostQueue>
-      ) : (
-        <>
-          {requestList}
-          {table}
-        </>
-      )}
-
-      {claimable.length > 0 && (
-        <section className="card stack">
-          <h2>{t("whoAreYou")}</h2>
-          <p className="small muted">{t("whoAreYouHint")}</p>
-          <div className="row">
-            {claimable.map((e) => (
-              <form key={e.playerId} action={claimPlayerAction}>
-                <input type="hidden" name="gameId" value={game.id} />
-                <input type="hidden" name="playerId" value={e.playerId} />
-                <button className="btn secondary" type="submit">
-                  {t("thisIsMe", { name: name.get(e.playerId) ?? "?" })}
-                </button>
-              </form>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {isLive && myEntry && !canWrite && (
-        <section className="card stack">
-          {myRequest ? (
-            <span className="badge">{t("requestSent", { amount: money(myRequest.amount) })}</span>
-          ) : (
-            <form action={requestRebuyAction} className="row" style={{ flexWrap: "nowrap", gap: 8 }}>
-              <input type="hidden" name="gameId" value={game.id} />
-              <input
-                name="amount"
-                inputMode="decimal"
-                dir="ltr"
-                style={{ maxWidth: 110 }}
-                placeholder={game.defaultBuyIn > 0 ? toInputValue(game.defaultBuyIn, home.unitDivisor) : t("rebuyAmount")}
-                aria-label={t("rebuyAmount")}
-                required={game.defaultBuyIn <= 0}
-              />
-              <button className="btn" type="submit">
-                {t("askRebuy")}
-              </button>
-              {game.defaultBuyIn > 0 && <span className="small muted">{t("askRebuyDefault", { amount: money(game.defaultBuyIn) })}</span>}
-            </form>
-          )}
-        </section>
-      )}
-
-      {game.status !== "closed" && myEntry && !myEntry.confirmedAt && myEntry.cashOut !== null && (
-        <form action={confirmResultAction} style={{ marginBlockEnd: 16 }}>
-          <input type="hidden" name="gameId" value={game.id} />
-          <button className="btn secondary" type="submit">
-            {t("confirmMine")}
-          </button>
-        </form>
-      )}
-
-      {canWrite && isLive && (
-        <section className="card" id="join">
-          <h2>{t("joinQr")}</h2>
-          {joinUrl && joinQr ? (
-            <div className="stack" style={{ alignItems: "center", marginBlockStart: 12 }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={joinQr} width={260} height={260} alt={t("joinQrAlt")} />
-              <p className="small muted">{t("joinQrHint")}</p>
-              <p className="mono small" dir="ltr" style={{ overflowWrap: "anywhere" }}>
-                {joinUrl}
-              </p>
-              <CopyButton text={joinUrl} label={t("copyLink")} done={t("copied")} />
+        <div className="pot num">{money(totals.pot)}</div>
+        {game.status !== "closed" && totals.pot > 0 && (
+          <>
+            <div className={`bar${totals.difference > 0 ? " over" : ""}`} aria-hidden="true">
+              <span style={{ transform: `scaleX(${share})` }} />
             </div>
-          ) : (
-            <form action={makeJoinLinkAction} style={{ marginBlockStart: 12 }}>
-              <input type="hidden" name="gameId" value={game.id} />
-              <button className="btn secondary" type="submit">
-                {t("makeJoinQr")}
-              </button>
-            </form>
-          )}
-        </section>
-      )}
+            <div className="line">
+              <span>{tt("counted", { counted: money(totals.cashedOut) })}</span>
+              <strong>
+                {totals.difference === 0
+                  ? tt("even")
+                  : totals.difference < 0
+                    ? tt("left", { amount: money(-totals.difference) })
+                    : tt("over", { amount: money(totals.difference) })}
+              </strong>
+            </div>
+          </>
+        )}
+      </section>
 
-      {(rulings.length > 0 || (isLive && (canWrite || myEntry))) && (
-        <section className="card stack" id="referee">
-          <h2>{ti("refereeTitle")}</h2>
-          {isLive && (canWrite || myEntry) && (
-            <details open={rulings.length === 0}>
-              <summary>{ti("refereeIntro")}</summary>
-              <div style={{ marginBlockStart: 12 }}>
-                <RefereeForm gameId={game.id} names={entries.map((e) => name.get(e.playerId) ?? "").filter(Boolean)} />
-              </div>
-            </details>
-          )}
-          {rulings.length === 0 ? (
-            <p className="muted small">{ti("refereeEmpty")}</p>
+      <div className="split">
+        <div>
+          {canWrite ? (
+            <HostQueue gameId={game.id}>
+              {requestList}
+              {table}
+            </HostQueue>
           ) : (
             <>
-              <h3 style={{ margin: 0 }}>{ti("refereeLog")}</h3>
-              {rulings.map((r) => (
-                <Ruling key={r.id} r={r} />
-              ))}
+              {requestList}
+              {table}
             </>
           )}
-        </section>
-      )}
 
-      {(draw || (canWrite && isLive)) && (
-        <section className="card stack" id="draw">
-          <h2>{ti("drawTitle")}</h2>
-          {draw ? (
-            <p>
-              {draw.check
-                ? ti("drawDealer", { name: draw.names.get(draw.check.result.order[0]!) ?? "?" })
-                : ti("drawOpen", { count: draw.contributions.length, total: draw.draw.players.length })}{" "}
-              <Link href={`/draws/${draw.draw.id}`}>{ti("drawViewLink")}</Link>
-            </p>
-          ) : (
-            <p className="small muted">{ti("drawIntro")}</p>
-          )}
-          {canWrite && isLive && (!draw || draw.check) && (
-            <form action={startDrawAction}>
-              <input type="hidden" name="gameId" value={game.id} />
-              <button className="btn secondary" type="submit" disabled={entries.length < 2}>
-                {ti("drawStart")}
-              </button>
-            </form>
-          )}
-        </section>
-      )}
-
-      {(game.status === "closed" || summary || blockers.length === 0) && (
-        <section className="card table-wrap">
-          <h2>{t("settlement")}</h2>
-          <p className="small muted">{t("settleGameOnly")}</p>
-          {transfers.length === 0 ? (
-            <p className="muted">{t("nothingToSettle")}</p>
-          ) : (
-            <table>
-              <tbody>
-                {transfers.map((tr, i) => {
-                  const info = payInfo.get(tr.to);
-                  return (
-                    <tr key={i}>
-                      <td>{t("pays", { from: name.get(tr.from) ?? "?", to: name.get(tr.to) ?? "?" })}</td>
-                      <td className="end num">{money(tr.amount)}</td>
-                      <td className="end">
-                        {info ? (
-                          <span className="pay-info">
-                            <span className="mono small" dir="ltr">
-                              {info}
-                            </span>
-                            <CopyButton text={info} label={tp("copy")} done={tp("copied")} />
-                          </span>
-                        ) : (
-                          <span className="muted small">{tp("noPaymentInfo")}</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </section>
-      )}
-
-      {(bestHands.length > 0 || canRecordHand) && (
-        <section className="card table-wrap" id="besthand">
-          <h2>{tb("title")}</h2>
-          <p className="small muted">{tb("gameHint")}</p>
-          {bestHands.length > 0 && (
-            <table>
-              <thead>
-                <tr>
-                  <th>{t("player")}</th>
-                  <th>{tb("hand")}</th>
-                  <th className="end">{tb("times")}</th>
-                  {canRecordHand && <th />}
-                </tr>
-              </thead>
-              <tbody>
-                {bestHands.map((b) => (
-                  <tr key={b.id}>
-                    <td>
-                      <PlayerName name={b.name} avatar={byId.get(b.playerId)?.avatar} />
-                    </td>
-                    <td>{tb(b.hand)}</td>
-                    <td className="end num">{tb("timesValue", { count: new Intl.NumberFormat(locale).format(b.times) })}</td>
-                    {canRecordHand && (
-                      <td className="end">
-                        <form action={deleteBestHandAction}>
-                          <input type="hidden" name="id" value={b.id} />
-                          <input type="hidden" name="gameId" value={game.id} />
-                          <input type="hidden" name="homeId" value={home.id} />
-                          <input type="hidden" name="from" value="game" />
-                          <button className="linklike" type="submit" aria-label={tb("remove")}>
-                            ×
-                          </button>
-                        </form>
-                      </td>
-                    )}
-                  </tr>
+          {claimable.length > 0 && (
+            <section className="card stack">
+              <h2>{t("whoAreYou")}</h2>
+              <p className="small muted">{t("whoAreYouHint")}</p>
+              <div className="row">
+                {claimable.map((e) => (
+                  <form key={e.playerId} action={claimPlayerAction}>
+                    <input type="hidden" name="gameId" value={game.id} />
+                    <input type="hidden" name="playerId" value={e.playerId} />
+                    <button className="btn secondary" type="submit">
+                      {t("thisIsMe", { name: name.get(e.playerId) ?? "?" })}
+                    </button>
+                  </form>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            </section>
           )}
-          {bestHands.length === 0 && <p className="muted">{tb("empty")}</p>}
-          {canRecordHand && (
-            <form action={recordBestHandAction} className="row" style={{ marginBlockStart: 12, flexWrap: "wrap", gap: 8 }}>
+
+          {isLive && myEntry && !canWrite && (
+            <section className="card stack">
+              {myRequest ? (
+                <span className="badge">{t("requestSent", { amount: money(myRequest.amount) })}</span>
+              ) : (
+                <form action={requestRebuyAction} className="stack">
+                  <input type="hidden" name="gameId" value={game.id} />
+                  <MoneyInput name="amount" label={t("rebuyAmount")} home={moneyHome} defaultAmount={game.defaultBuyIn || null} required />
+                  <button className="btn large" type="submit">
+                    {t("askRebuy")}
+                  </button>
+                </form>
+              )}
+            </section>
+          )}
+
+          {game.status !== "closed" && myEntry && !myEntry.confirmedAt && myEntry.cashOut !== null && (
+            <form action={confirmResultAction} style={{ marginBlockEnd: 16 }}>
               <input type="hidden" name="gameId" value={game.id} />
-              <input type="hidden" name="homeId" value={home.id} />
-              <input type="hidden" name="from" value="game" />
-              <select name="playerId" required aria-label={t("player")}>
-                {[...players]
-                  .filter((p) => !p.mergedInto)
-                  .sort((a, b) => a.displayName.localeCompare(b.displayName))
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.displayName}
-                    </option>
-                  ))}
-              </select>
-              <select name="hand" required aria-label={tb("hand")}>
-                <option value="royal_flush">{tb("royal_flush")}</option>
-                <option value="straight_flush">{tb("straight_flush")}</option>
-                <option value="four_of_a_kind">{tb("four_of_a_kind")}</option>
-              </select>
-              <label className="row" style={{ alignItems: "center", gap: 6 }}>
-                {tb("times")}
-                <input name="times" type="number" min={1} max={99} step={1} defaultValue={1} required style={{ width: 84 }} dir="ltr" />
-              </label>
               <button className="btn secondary" type="submit">
-                {tb("record")}
+                {t("confirmMine")}
               </button>
-              <span className="small muted">{tb("hostHint")}</span>
             </form>
           )}
-        </section>
-      )}
 
-      {canWrite && (
-        <section className="card stack">
-          {forceClose && summary ? (
-            <>
-              <h2>{t("forceClose")}</h2>
-              <div className="alert">
-                <strong>{t("forceCloseWarn")}</strong>
-              </div>
-              <ul className="plain stack small muted" style={{ paddingInlineStart: 18, margin: 0 }}>
-                <li>{t("forceCloseRule1")}</li>
-                <li>{t("forceCloseRule2")}</li>
-                <li>{t("forceCloseRule3")}</li>
-              </ul>
-              {forceBlockers.some((b) => b.code === "UNBALANCED") && (
-                <ul className="alert" style={{ paddingInlineStart: 28 }}>
-                  <li>{describe(forceBlockers.find((b) => b.code === "UNBALANCED")!)}</li>
+          {(game.status === "closed" || summary || blockers.length === 0) && (
+            <section className="card" id="settlement">
+              <h2>{t("settlement")}</h2>
+              <p className="small muted">{t("settleGameOnly")}</p>
+              {transfers.length === 0 ? (
+                <p className="muted">{t("nothingToSettle")}</p>
+              ) : (
+                <ul className="rows">
+                  {transfers.map((tr, i) => {
+                    const info = payInfo.get(tr.to);
+                    const from = { id: tr.from, name: name.get(tr.from) ?? "?", avatar: byId.get(tr.from)?.avatar };
+                    const to = { id: tr.to, name: name.get(tr.to) ?? "?", avatar: byId.get(tr.to)?.avatar };
+                    return (
+                      <li key={i} className="debt">
+                        <div className="path">
+                          <span className="who-line">
+                            <Chip {...from} size={36} />
+                            <span className="name">{from.name}</span>
+                          </span>
+                          <ArrowLeft className="ltr:rotate-180" role="img" aria-label={t("pays", { from: from.name, to: to.name })} />
+                          <span className="who-line">
+                            <Chip {...to} size={36} />
+                            <span className="name">{to.name}</span>
+                          </span>
+                        </div>
+                        <div className="line">
+                          <span>
+                            <span className="amount num">{money(tr.amount)}</span>
+                            {info && (
+                              <span className="small muted" style={{ display: "block" }}>
+                                {tq("sendTo")} <span className="mono">{info}</span>
+                              </span>
+                            )}
+                          </span>
+                          {info && <CopyButton text={info} label={tp("copy")} done={tp("copied")} />}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
-              <form action={closeGameAction} className="row">
-                <input type="hidden" name="gameId" value={game.id} />
-                <input type="hidden" name="closeKey" value={randomUUID()} />
-                <input type="hidden" name="version" value={game.version} />
-                <input type="hidden" name="force" value="1" />
-                <button className="btn danger" type="submit">
-                  {t("confirmForceClose")}
-                </button>
-                <Link className="btn secondary" href={`/games/${game.id}`}>
-                  {t("cancel")}
-                </Link>
-              </form>
-            </>
-          ) : blockers.length > 0 ? (
-            <>
-              <ul className="alert" style={{ paddingInlineStart: 28 }}>
-                {blockers.map((b) => (
-                  <li key={b.code}>{describe(b)}</li>
-                ))}
-              </ul>
-              <details style={{ marginBlockStart: 8 }}>
-                <summary>{t("forceClose")}</summary>
-                <p className="small muted" style={{ marginBlockStart: 8 }}>
-                  {t("forceCloseHint")}
-                </p>
-                <Link className="btn secondary" href={`/games/${game.id}?summary=1&force=1`}>
-                  {t("forceCloseGo")}
-                </Link>
-              </details>
-            </>
-          ) : summary ? (
-            <>
-              <h2>{t("summary")}</h2>
-              <div className="alert">{t("warning")}</div>
-              <form action={closeGameAction} className="row">
-                <input type="hidden" name="gameId" value={game.id} />
-                <input type="hidden" name="closeKey" value={randomUUID()} />
-                <input type="hidden" name="version" value={game.version} />
-                <button className="btn danger" type="submit">
-                  {t("confirmClose")}
-                </button>
-                <Link className="btn secondary" href={`/games/${game.id}`}>
-                  {t("cancel")}
-                </Link>
-              </form>
-            </>
-          ) : (
-            <Link className="btn" href={`/games/${game.id}?summary=1`}>
-              {t("close")}
-            </Link>
+            </section>
           )}
-        </section>
-      )}
 
-      {canWrite && (
-        <section className="card" id="delete">
-          {deleteConfirm ? (
-            <>
-              <h2>{t("deleteGame")}</h2>
-              <div className="alert">
-                <strong>{t("deleteWarn")}</strong>
-              </div>
-              <form action={deleteGameAction} className="row">
-                <input type="hidden" name="gameId" value={game.id} />
-                <button className="btn danger" type="submit">
-                  {t("deleteConfirm")}
-                </button>
-                <Link className="btn secondary" href={`/games/${game.id}`}>
-                  {t("cancel")}
+          {canWrite && (
+            <section className="card stack" id="close">
+              {!summary && (
+                <h2 className="flex items-center gap-2">
+                  <Lock className="size-5 text-primary" aria-hidden="true" />
+                  {tt("finish")}
+                </h2>
+              )}
+              {forceClose && summary ? (
+                <>
+                  <h2>{t("forceClose")}</h2>
+                  <div className="alert">
+                    <strong>{t("forceCloseWarn")}</strong>
+                  </div>
+                  <ul className="plain stack small muted" style={{ paddingInlineStart: 18, margin: 0 }}>
+                    <li>{t("forceCloseRule1")}</li>
+                    <li>{t("forceCloseRule2")}</li>
+                    <li>{t("forceCloseRule3")}</li>
+                  </ul>
+                  {forceBlockers.some((b) => b.code === "UNBALANCED") && (
+                    <ul className="alert list-disc" style={{ paddingInlineStart: 32 }}>
+                      <li>{describe(forceBlockers.find((b) => b.code === "UNBALANCED")!)}</li>
+                    </ul>
+                  )}
+                  <form action={closeGameAction} className="row">
+                    <input type="hidden" name="gameId" value={game.id} />
+                    <input type="hidden" name="closeKey" value={randomUUID()} />
+                    <input type="hidden" name="version" value={game.version} />
+                    <input type="hidden" name="force" value="1" />
+                    <button className="btn danger" type="submit">
+                      {t("confirmForceClose")}
+                    </button>
+                    <Link className="btn secondary" href={`/games/${game.id}`}>
+                      {t("cancel")}
+                    </Link>
+                  </form>
+                </>
+              ) : blockers.length > 0 ? (
+                <>
+                  <ul className="alert list-disc" style={{ paddingInlineStart: 32 }}>
+                    {blockers.map((b) => (
+                      <li key={b.code}>{describe(b)}</li>
+                    ))}
+                  </ul>
+                  <details style={{ marginBlockStart: 8 }}>
+                    <summary>{t("forceClose")}</summary>
+                    <p className="small muted" style={{ marginBlockStart: 8 }}>
+                      {t("forceCloseHint")}
+                    </p>
+                    <Link className="btn secondary" href={`/games/${game.id}?summary=1&force=1#close`}>
+                      {t("forceCloseGo")}
+                    </Link>
+                  </details>
+                </>
+              ) : summary ? (
+                <>
+                  <h2>{t("summary")}</h2>
+                  <div className="alert">{t("warning")}</div>
+                  <form action={closeGameAction} className="row">
+                    <input type="hidden" name="gameId" value={game.id} />
+                    <input type="hidden" name="closeKey" value={randomUUID()} />
+                    <input type="hidden" name="version" value={game.version} />
+                    <button className="btn danger" type="submit">
+                      {t("confirmClose")}
+                    </button>
+                    <Link className="btn secondary" href={`/games/${game.id}`}>
+                      {t("cancel")}
+                    </Link>
+                  </form>
+                </>
+              ) : (
+                <Link className="btn large" href={`/games/${game.id}?summary=1#close`}>
+                  {t("close")}
                 </Link>
-              </form>
-            </>
-          ) : (
-            <details>
-              <summary>{t("deleteGame")}</summary>
-              <p className="small muted" style={{ marginBlockStart: 8 }}>
-                {t("deleteHint")}
-              </p>
-              <Link className="btn small danger" href={`/games/${game.id}?delete=1`}>
-                {t("deleteGo")}
-              </Link>
+              )}
+            </section>
+          )}
+
+          {story && (
+            <section className="card stack" id="story">
+              <h2>{ti("storyTitle")}</h2>
+              <p className="house-rules">{story.body}</p>
+              <p className="small muted">{ti("storyNote")}</p>
+            </section>
+          )}
+        </div>
+        <div>
+          {canWrite && isLive && (
+            <details className="fold" id="join" open={!!joinUrl}>
+              <summary>
+                <QrCode aria-hidden="true" />
+                {t("joinQr")}
+                <ChevronDown className="caret" aria-hidden="true" />
+              </summary>
+              <div className="body stack">
+                {joinUrl && joinQr ? (
+                  <div className="stack" style={{ alignItems: "center", marginBlockStart: 12 }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={joinQr} width={260} height={260} alt={t("joinQrAlt")} />
+                    <p className="small muted">{t("joinQrHint")}</p>
+                    <p className="mono small" dir="ltr" style={{ overflowWrap: "anywhere" }}>
+                      {joinUrl}
+                    </p>
+                    <CopyButton text={joinUrl} label={t("copyLink")} done={t("copied")} />
+                  </div>
+                ) : (
+                  <form action={makeJoinLinkAction} style={{ marginBlockStart: 12 }}>
+                    <input type="hidden" name="gameId" value={game.id} />
+                    <button className="btn secondary" type="submit">
+                      {t("makeJoinQr")}
+                    </button>
+                  </form>
+                )}
+              </div>
             </details>
           )}
-        </section>
-      )}
 
-      {story && (
-        <section className="card stack" id="story">
-          <h2>{ti("storyTitle")}</h2>
-          <p className="house-rules">{story.body}</p>
-          <p className="small muted">{ti("storyNote")}</p>
-        </section>
-      )}
+          {(rulings.length > 0 || (isLive && (canWrite || myEntry))) && (
+            <details className="fold" id="referee" open={rulings.length > 0}>
+              <summary>
+                <Gavel aria-hidden="true" />
+                {ti("refereeTitle")}
+                <ChevronDown className="caret" aria-hidden="true" />
+              </summary>
+              <div className="body stack">
+                {isLive && (canWrite || myEntry) && (
+                  <details open={rulings.length === 0}>
+                    <summary className="small">{ti("refereeIntro")}</summary>
+                    <div style={{ marginBlockStart: 12 }}>
+                      <RefereeForm gameId={game.id} names={entries.map((e) => name.get(e.playerId) ?? "").filter(Boolean)} />
+                    </div>
+                  </details>
+                )}
+                {rulings.length === 0 ? (
+                  <p className="muted small">{ti("refereeEmpty")}</p>
+                ) : (
+                  <>
+                    <h3 style={{ margin: 0 }}>{ti("refereeLog")}</h3>
+                    {rulings.map((r) => (
+                      <Ruling key={r.id} r={r} />
+                    ))}
+                  </>
+                )}
+              </div>
+            </details>
+          )}
 
-      {game.status === "closed" && game.hash && (
-        <section className="card stack" id="card">
-          <h2>{tc("heading")}</h2>
-          <p className="small muted">{tc("intro")}</p>
-          {/* eslint-disable-next-line @next/next/no-img-element -- a private PNG from our own route */}
-          <img className="result-card-img" src={`/api/games/${game.id}/card?locale=${locale}`} alt={tc("heading")} width={1080} height={1350} />
-          <div className="row">
-            <ShareCard src={`/api/games/${game.id}/card?f=story&locale=${locale}`} label={tc("share")} filename={`poker-home-${game.number}.png`} />
-            <a className="btn small secondary" href={`/api/games/${game.id}/card?download&locale=${locale}`}>
-              {tc("post")}
-            </a>
-            <a className="btn small secondary" href={`/api/games/${game.id}/card?f=story&download&locale=${locale}`}>
-              {tc("story")}
-            </a>
-            <Link className="btn small secondary" href={`/verify/${game.hash}`}>
-              {tc("verifyLink")}
-            </Link>
-          </div>
-          <p className="small muted">
-            {t("fingerprint")}: <span className="mono">{game.hash}</span>
-          </p>
-        </section>
-      )}
+          {(draw || (canWrite && isLive)) && (
+            <details className="fold" id="draw" open={!!draw}>
+              <summary>
+                <Dices aria-hidden="true" />
+                {ti("drawTitle")}
+                <ChevronDown className="caret" aria-hidden="true" />
+              </summary>
+              <div className="body stack">
+                {draw ? (
+                  <p>
+                    {draw.check
+                      ? ti("drawDealer", { name: draw.names.get(draw.check.result.order[0]!) ?? "?" })
+                      : ti("drawOpen", { count: draw.contributions.length, total: draw.draw.players.length })}{" "}
+                    <Link href={`/draws/${draw.draw.id}`}>{ti("drawViewLink")}</Link>
+                  </p>
+                ) : (
+                  <p className="small muted">{ti("drawIntro")}</p>
+                )}
+                {canWrite && isLive && (!draw || draw.check) && (
+                  <form action={startDrawAction}>
+                    <input type="hidden" name="gameId" value={game.id} />
+                    <button className="btn secondary" type="submit" disabled={entries.length < 2}>
+                      {ti("drawStart")}
+                    </button>
+                  </form>
+                )}
+              </div>
+            </details>
+          )}
+
+          {(bestHands.length > 0 || canRecordHand) && (
+            <details className="fold" id="besthand" open={bestHands.length > 0}>
+              <summary>
+                <Spade aria-hidden="true" />
+                {tb("title")}
+                <ChevronDown className="caret" aria-hidden="true" />
+              </summary>
+              <div className="body stack">
+                <p className="small muted">{tb("gameHint")}</p>
+                {bestHands.length > 0 && (
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t("player")}</th>
+                        <th>{tb("hand")}</th>
+                        <th className="end">{tb("times")}</th>
+                        {canRecordHand && <th />}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bestHands.map((b) => (
+                        <tr key={b.id}>
+                          <td>
+                            <PlayerName name={b.name} avatar={byId.get(b.playerId)?.avatar} />
+                          </td>
+                          <td>{tb(b.hand)}</td>
+                          <td className="end num">{tb("timesValue", { count: new Intl.NumberFormat(locale).format(b.times) })}</td>
+                          {canRecordHand && (
+                            <td className="end">
+                              <form action={deleteBestHandAction}>
+                                <input type="hidden" name="id" value={b.id} />
+                                <input type="hidden" name="gameId" value={game.id} />
+                                <input type="hidden" name="homeId" value={home.id} />
+                                <input type="hidden" name="from" value="game" />
+                                <button className="linklike" type="submit" aria-label={tb("remove")}>
+                                  ×
+                                </button>
+                              </form>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {bestHands.length === 0 && <p className="muted">{tb("empty")}</p>}
+                {canRecordHand && (
+                  <form action={recordBestHandAction} className="stack">
+                    <input type="hidden" name="gameId" value={game.id} />
+                    <input type="hidden" name="homeId" value={home.id} />
+                    <input type="hidden" name="from" value="game" />
+                    <select name="playerId" required aria-label={t("player")}>
+                      {[...players]
+                        .filter((p) => !p.mergedInto)
+                        .sort((a, b) => a.displayName.localeCompare(b.displayName))
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.displayName}
+                          </option>
+                        ))}
+                    </select>
+                    <select name="hand" required aria-label={tb("hand")}>
+                      <option value="royal_flush">{tb("royal_flush")}</option>
+                      <option value="straight_flush">{tb("straight_flush")}</option>
+                      <option value="four_of_a_kind">{tb("four_of_a_kind")}</option>
+                    </select>
+                    <label className="row" style={{ alignItems: "center", gap: 6 }}>
+                      {tb("times")}
+                      <input name="times" type="number" min={1} max={99} step={1} defaultValue={1} required style={{ width: 84 }} dir="ltr" />
+                    </label>
+                    <button className="btn secondary" type="submit">
+                      {tb("record")}
+                    </button>
+                    <span className="small muted">{tb("hostHint")}</span>
+                  </form>
+                )}
+              </div>
+            </details>
+          )}
+
+          {game.status === "closed" && game.hash && (
+            <section className="card stack" id="card">
+              <h2>{tc("heading")}</h2>
+              <p className="small muted">{tc("intro")}</p>
+              {/* eslint-disable-next-line @next/next/no-img-element -- a private PNG from our own route */}
+              <img className="result-card-img" src={`/api/games/${game.id}/card?locale=${locale}`} alt={tc("heading")} width={1080} height={1350} />
+              <div className="row">
+                <ShareCard src={`/api/games/${game.id}/card?f=story&locale=${locale}`} label={tc("share")} filename={`poker-home-${game.number}.png`} />
+                <a className="btn small secondary" href={`/api/games/${game.id}/card?download&locale=${locale}`}>
+                  {tc("post")}
+                </a>
+                <a className="btn small secondary" href={`/api/games/${game.id}/card?f=story&download&locale=${locale}`}>
+                  {tc("story")}
+                </a>
+                <Link className="btn small secondary" href={`/verify/${game.hash}`}>
+                  {tc("verifyLink")}
+                </Link>
+              </div>
+              <p className="small muted">
+                {t("fingerprint")}: <span className="mono">{game.hash}</span>
+              </p>
+            </section>
+          )}
+
+          {canWrite && (
+            <details className="fold" id="delete" open={deleteConfirm}>
+              <summary>
+                <Trash2 aria-hidden="true" />
+                {t("deleteGame")}
+                <ChevronDown className="caret" aria-hidden="true" />
+              </summary>
+              <div className="body stack">
+                {deleteConfirm ? (
+                  <>
+                    <div className="alert">
+                      <strong>{t("deleteWarn")}</strong>
+                    </div>
+                    <form action={deleteGameAction} className="row">
+                      <input type="hidden" name="gameId" value={game.id} />
+                      <button className="btn danger" type="submit">
+                        {t("deleteConfirm")}
+                      </button>
+                      <Link className="btn secondary" href={`/games/${game.id}`}>
+                        {t("cancel")}
+                      </Link>
+                    </form>
+                  </>
+                ) : (
+                  <>
+                    <p className="small muted">{t("deleteHint")}</p>
+                    <Link className="btn small danger" href={`/games/${game.id}?delete=1`}>
+                      {t("deleteGo")}
+                    </Link>
+                  </>
+                )}
+              </div>
+            </details>
+          )}
+        </div>
+      </div>
     </>
   );
 }

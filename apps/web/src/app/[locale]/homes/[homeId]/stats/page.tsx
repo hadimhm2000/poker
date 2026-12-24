@@ -6,6 +6,7 @@ import { createSeasonAction, deleteSeasonAction } from "@/app/actions/seasons";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { PrintButton } from "@/components/PrintButton";
 import { DivergingBars, LineChart } from "@/components/charts";
+import { HomeHead } from "@/components/home/HomeHead";
 import { Link } from "@/i18n/navigation";
 import { formatAmount, formatDate } from "@/lib/format";
 import { loadHomeResults, playerSlots } from "@/lib/home";
@@ -57,8 +58,7 @@ export default async function StatsPage({
   // Table cells show bare digits (one unit note per table) as an isolated left-to-right run,
   // so sign, digits and currency words never reorder inside a right-to-left row.
   const unit = home.unitSuffix || (home.currency ? (new Intl.DisplayNames(locale, { type: "currency" }).of(home.currency) ?? home.currency) : "");
-  const plain = (n: number, signed = false) =>
-    formatMoney(n, { locale, currency: null, divisor: home.unitDivisor, signed });
+  const plain = (n: number, signed = false) => formatMoney(n, { locale, currency: null, divisor: home.unitDivisor, signed });
   const mv = (n: number, signed = false) => <span className="n">{plain(n, signed)}</span>;
   const num = (n: number) => new Intl.NumberFormat(locale).format(n);
   const pct = (n: number) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(n);
@@ -68,7 +68,10 @@ export default async function StatsPage({
   const handTotals = bestHandTotals(data.bestHands);
 
   // Lines for the most regular players (fixed colour per player); everyone is in the table.
-  const regulars = [...s.leaderboard].sort((a, b) => b.games - a.games).slice(0, MAX_LINES).map((p) => p.playerId);
+  const regulars = [...s.leaderboard]
+    .sort((a, b) => b.games - a.games)
+    .slice(0, MAX_LINES)
+    .map((p) => p.playerId);
   const gameIndex = new Map(s.games.map((g, i) => [g.number, i]));
   const series = s.cumulative
     .filter((c) => regulars.includes(c.playerId))
@@ -82,12 +85,11 @@ export default async function StatsPage({
 
   return (
     <>
-      <p className="small no-print">
-        <Link href={`/homes/${home.id}`}>← {home.name}</Link>
-      </p>
+      <HomeHead homeId={home.id} active="stats" />
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
         <h1 style={{ margin: 0 }}>
-          {t("title")} · {home.name}
+          {t("title")}
+          <span className="print-inline"> · {home.name}</span>
           {season && ` · ${season.name}`}
         </h1>
         <div className="row no-print" style={{ alignItems: "center" }}>
@@ -130,9 +132,7 @@ export default async function StatsPage({
         </nav>
         {season && (
           <p className="small muted">
-            {season.endsOn
-              ? tse("range", { start: day(season.startsOn), end: day(season.endsOn) })
-              : tse("rangeOpen", { start: day(season.startsOn) })}
+            {season.endsOn ? tse("range", { start: day(season.startsOn), end: day(season.endsOn) }) : tse("rangeOpen", { start: day(season.startsOn) })}
           </p>
         )}
         <p className="small muted">{tse("intro")}</p>
@@ -223,9 +223,7 @@ export default async function StatsPage({
                 {s.leaderboard.map((p, i) => (
                   <tr key={p.playerId}>
                     {/* The rank of every player (not just medals), like the Excel sheet's # column. */}
-                    <td className={`end num rank${p.medal ? ` medal-${p.medal}` : ""}`}>
-                      {num(i + 1)}
-                    </td>
+                    <td className={`end num rank${p.medal ? ` medal-${p.medal}` : ""}`}>{num(i + 1)}</td>
                     <td>
                       <Link href={`/homes/${home.id}/players/${p.playerId}`}>{p.name}</Link>
                     </td>
@@ -304,12 +302,7 @@ export default async function StatsPage({
             <section className="card keep">
               <h2>{t("cumulative")}</h2>
               <p className="small muted">{t("cumulativeNote", { count: num(series.length) })}</p>
-              <LineChart
-                title={t("cumulative")}
-                series={series}
-                xLabels={s.games.map((g) => `#${num(g.number)}`)}
-                format={(v) => plain(v, true)}
-              />
+              <LineChart title={t("cumulative")} series={series} xLabels={s.games.map((g) => `#${num(g.number)}`)} format={(v) => plain(v, true)} />
             </section>
             <section className="card keep">
               <h2>{t("netChart")}</h2>
@@ -321,7 +314,7 @@ export default async function StatsPage({
             </section>
           </div>
 
-                    <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))" }}>
+          <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))" }}>
             <section className="card table-wrap">
               <h2>{t("lastGames", { count: num(s.lastGames.length) })}</h2>
               {unit && <p className="small muted unit-note">{t("unitNote", { unit })}</p>}
@@ -426,56 +419,55 @@ export default async function StatsPage({
         </>
       )}
 
-          {data.bestHands.length > 0 && (
-            <section className="card table-wrap" id="besthand">
-              <h2>{th("title")}</h2>
-              <p className="small muted">{th("homeHint")}</p>
-              <table className="data">
-                <thead>
-                  <tr>
-                    <th>{t("player")}</th>
-                    <th className="end">{th("royal_flush")}</th>
-                    <th className="end">{th("straight_flush")}</th>
-                    <th className="end">{th("four_of_a_kind")}</th>
-                    <th className="end">{th("total")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {handTotals.players.map((p) => (
-                    <tr key={p.playerId}>
-                      <td>
-                        <Link href={`/homes/${home.id}/players/${p.playerId}`}>{p.name}</Link>
-                      </td>
-                      <td className="end num">{p.counts.royal_flush ? num(p.counts.royal_flush) : "—"}</td>
-                      <td className="end num">{p.counts.straight_flush ? num(p.counts.straight_flush) : "—"}</td>
-                      <td className="end num">{p.counts.four_of_a_kind ? num(p.counts.four_of_a_kind) : "—"}</td>
-                      <td className="end num">
-                        <strong>{num(p.total)}</strong>
-                      </td>
-                    </tr>
-                  ))}
-                  <tr>
-                    <td>
-                      <strong>{th("totalRow")}</strong>
-                    </td>
-                    <td className="end num">
-                      <strong>{num(handTotals.byHand.royal_flush)}</strong>
-                    </td>
-                    <td className="end num">
-                      <strong>{num(handTotals.byHand.straight_flush)}</strong>
-                    </td>
-                    <td className="end num">
-                      <strong>{num(handTotals.byHand.four_of_a_kind)}</strong>
-                    </td>
-                    <td className="end num">
-                      <strong>{num(handTotals.total)}</strong>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </section>
-          )}
-
+      {data.bestHands.length > 0 && (
+        <section className="card table-wrap" id="besthand">
+          <h2>{th("title")}</h2>
+          <p className="small muted">{th("homeHint")}</p>
+          <table className="data">
+            <thead>
+              <tr>
+                <th>{t("player")}</th>
+                <th className="end">{th("royal_flush")}</th>
+                <th className="end">{th("straight_flush")}</th>
+                <th className="end">{th("four_of_a_kind")}</th>
+                <th className="end">{th("total")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {handTotals.players.map((p) => (
+                <tr key={p.playerId}>
+                  <td>
+                    <Link href={`/homes/${home.id}/players/${p.playerId}`}>{p.name}</Link>
+                  </td>
+                  <td className="end num">{p.counts.royal_flush ? num(p.counts.royal_flush) : "—"}</td>
+                  <td className="end num">{p.counts.straight_flush ? num(p.counts.straight_flush) : "—"}</td>
+                  <td className="end num">{p.counts.four_of_a_kind ? num(p.counts.four_of_a_kind) : "—"}</td>
+                  <td className="end num">
+                    <strong>{num(p.total)}</strong>
+                  </td>
+                </tr>
+              ))}
+              <tr>
+                <td>
+                  <strong>{th("totalRow")}</strong>
+                </td>
+                <td className="end num">
+                  <strong>{num(handTotals.byHand.royal_flush)}</strong>
+                </td>
+                <td className="end num">
+                  <strong>{num(handTotals.byHand.straight_flush)}</strong>
+                </td>
+                <td className="end num">
+                  <strong>{num(handTotals.byHand.four_of_a_kind)}</strong>
+                </td>
+                <td className="end num">
+                  <strong>{num(handTotals.total)}</strong>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      )}
     </>
   );
 }

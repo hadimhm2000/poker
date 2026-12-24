@@ -1,11 +1,9 @@
 "use server";
 
 import { deleteBestHand, recordBestHand } from "@poker/db";
-import { getLocale } from "next-intl/server";
-import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
-import { redirect } from "@/i18n/navigation";
-import { errorCode, withUser } from "@/lib/session";
+import { attempt, go } from "@/lib/action-nav";
+import { withUser } from "@/lib/session";
 
 // Best hand (بهترین دست): the host records royal flush / straight flush / four of a kind,
 // per game. The form lives on the game page and on the home page; `from` says which one to
@@ -13,28 +11,11 @@ import { errorCode, withUser } from "@/lib/session";
 
 const uuid = z.string().uuid();
 
-async function go(path: string, error?: string): Promise<never> {
-  const locale = await getLocale();
-  const [base, hash] = path.split("#");
-  const sep = base!.includes("?") ? "&" : "?";
-  return redirect({ href: `${error ? `${base}${sep}error=${error}` : base}${hash ? `#${hash}` : ""}`, locale });
-}
-
-async function attempt<T>(path: string, fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof z.ZodError) return go(path, "INVALID");
-    unstable_rethrow(e);
-    return go(path, errorCode(e));
-  }
-}
-
-/** Where to come back to after a change: the game page or the home page section. */
+/** Where to come back to after a change: the game page or the home's best-hands page. */
 function backTo(form: FormData): string {
   const gameId = uuid.parse(form.get("gameId"));
   const homeId = uuid.parse(form.get("homeId"));
-  return form.get("from") === "home" ? `/homes/${homeId}#besthand` : `/games/${gameId}#besthand`;
+  return form.get("from") === "home" ? `/homes/${homeId}/besthands` : `/games/${gameId}#besthand`;
 }
 
 /** Host: record a best hand for one player of the game (submitting again corrects the count). */

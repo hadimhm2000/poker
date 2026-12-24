@@ -4,57 +4,20 @@ import { type DrawResult, drawCommit, drawOrder, randomHex32 } from "@poker/doma
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { contributeDrawAction, judgeAction } from "@/app/actions/ideas";
+import { CardBench } from "./CardBench";
 
 // ---------------------------------------------------------------- companion referee
 
-/** Board and hands of a disputed showdown; the server decides and records the verdict. */
+/** Board and hands of a disputed showdown, tapped from a deck; the server decides and records the verdict. */
 export function RefereeForm({ gameId, names }: { gameId: string; names: string[] }) {
   const t = useTranslations("ideas");
-  const [rows, setRows] = useState(2);
   return (
     <form action={judgeAction} className="stack">
       <input type="hidden" name="gameId" value={gameId} />
-      <div className="row">
-        <label>
-          {t("variant")}
-          <select name="variant" defaultValue="holdem">
-            <option value="holdem">{t("holdem")}</option>
-            <option value="omaha">{t("omaha")}</option>
-          </select>
-        </label>
-        <label style={{ flex: 1 }}>
-          {t("board")}
-          <input name="board" required dir="ltr" placeholder="As Kd 7h 7c 2s" autoComplete="off" />
-        </label>
-      </div>
-      <datalist id={`names-${gameId}`}>
-        {names.map((n) => (
-          <option key={n} value={n} />
-        ))}
-      </datalist>
-      {Array.from({ length: rows }, (_, i) => (
-        <div className="row" key={i}>
-          <label>
-            {t("hand", { n: i + 1 })}
-            <input name={`label_${i}`} list={`names-${gameId}`} maxLength={40} placeholder={t("labelHint")} autoComplete="off" />
-          </label>
-          <label style={{ flex: 1 }}>
-            {t("cards")}
-            <input name={`cards_${i}`} required={i < 2} dir="ltr" placeholder={i === 0 ? "Qc 4h" : "Ac 2h"} autoComplete="off" />
-          </label>
-        </div>
-      ))}
-      <div className="row">
-        <button className="btn secondary small" type="button" onClick={() => setRows((n) => Math.min(10, n + 1))} disabled={rows >= 10}>
-          {t("addHand")}
-        </button>
-        <button className="btn secondary small" type="button" onClick={() => setRows((n) => Math.max(2, n - 1))} disabled={rows <= 2}>
-          {t("removeHand")}
-        </button>
-        <button className="btn" type="submit">
-          {t("judge")}
-        </button>
-      </div>
+      <CardBench names={names} fields />
+      <button className="btn" type="submit">
+        {t("judge")}
+      </button>
     </form>
   );
 }
