@@ -26,7 +26,8 @@ function niceTicks(min: number, max: number, count = 5): number[] {
   const mag = 10 ** Math.floor(Math.log10(step0));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => span / s <= count) ?? 10 * mag;
   const ticks: number[] = [];
-  for (let v = Math.floor(min / step) * step; v <= max + step / 2; v += step) ticks.push(Math.round(v * 1e6) / 1e6);
+  // Up to the first tick at or above the highest value, so no line leaves the plot.
+  for (let v = Math.floor(min / step) * step; v < max + step * (1 - 1e-9); v += step) ticks.push(Math.round(v * 1e6) / 1e6);
   return ticks;
 }
 
@@ -36,6 +37,7 @@ export function LineChart({
   format,
   height = 280,
   title,
+  dots = true,
 }: {
   series: LineSeries[];
   /** label for each x (game index) */
@@ -43,11 +45,14 @@ export function LineChart({
   format: (v: number) => string;
   height?: number;
   title: string;
+  /** A mark and a hover label on every point (off on paper, where they only break the lines up). */
+  dots?: boolean;
 }) {
   const width = 720;
-  const pad = { top: 12, right: 16, bottom: 26, left: 64 };
   const all = series.flatMap((s) => s.points.map((p) => p.y));
   const ticks = niceTicks(Math.min(0, ...all), Math.max(0, ...all));
+  const widest = Math.max(...ticks.map((v) => format(v).length));
+  const pad = { top: 12, right: 16, bottom: 26, left: Math.max(64, 16 + 6.2 * widest) };
   const yMin = ticks[0]!;
   const yMax = ticks[ticks.length - 1]!;
   const n = Math.max(1, xLabels.length - 1);
@@ -79,7 +84,7 @@ export function LineChart({
           return (
             <g key={s.key}>
               <path d={d} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-              {s.points.map((p, i) => (
+              {(dots ? s.points : []).map((p, i) => (
                 <g key={i}>
                   <circle cx={x(p.x)} cy={y(p.y)} r={9} className="hit">
                     <title>{`${s.name} · ${p.label}: ${format(p.y)}`}</title>

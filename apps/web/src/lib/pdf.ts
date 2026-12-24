@@ -23,7 +23,17 @@ export async function renderPdf(url: string, cookie: { name: string; value: stri
       const res = await page.goto(url, { waitUntil: "networkidle", timeout: 30_000 });
       if (!res || !res.ok()) throw new Error(`page returned ${res?.status()}`);
       await page.evaluate(() => document.fonts.ready);
-      return Buffer.from(await page.pdf({ preferCSSPageSize: true, printBackground: true, margin: { top: "10mm", bottom: "10mm", left: "10mm", right: "10mm" } }));
+      return Buffer.from(
+        await page.pdf({
+          preferCSSPageSize: true,
+          printBackground: true,
+          displayHeaderFooter: true,
+          headerTemplate: "<span></span>",
+          footerTemplate: `<div style="width:100%;padding:0 10mm;font:8px sans-serif;color:#52625a;display:flex;justify-content:space-between"><span>Poker Home</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`,
+          // The page's own @page rule sets the same margins for the browser's Print.
+          margin: { top: "10mm", bottom: "14mm", left: "10mm", right: "10mm" },
+        }),
+      );
     } finally {
       await browser.close();
     }

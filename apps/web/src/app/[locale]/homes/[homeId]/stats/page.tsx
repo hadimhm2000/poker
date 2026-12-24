@@ -1,4 +1,4 @@
-import { bestHandTotals, goodPayerIndex, homeBestHands, homePlan, listSeasons, seasonPeriod } from "@poker/db";
+import { bestHandTotals, eq, goodPayerIndex, homeBestHands, homePlan, listSeasons, schema, seasonPeriod } from "@poker/db";
 import { badges, formatMoney, homeStats, rowsInPeriod } from "@poker/domain";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -6,6 +6,7 @@ import { createSeasonAction, deleteSeasonAction } from "@/app/actions/seasons";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { PrintButton } from "@/components/PrintButton";
 import { DivergingBars, LineChart } from "@/components/charts";
+import { StatsReport } from "@/components/report/StatsReport";
 import { HomeHead } from "@/components/home/HomeHead";
 import { Link } from "@/i18n/navigation";
 import { formatAmount, formatDate } from "@/lib/format";
@@ -39,6 +40,7 @@ export default async function StatsPage({
         seasons: await listSeasons(tx, homeId),
         payers: await goodPayerIndex(tx, homeId),
         bestHands: await homeBestHands(tx, homeId),
+        avatars: await tx.select({ id: schema.players.id, avatar: schema.players.avatar }).from(schema.players).where(eq(schema.players.homeId, homeId)),
         canWrite: loaded.home.ownerId === user.id && !loaded.home.readOnly,
       }
     );
@@ -85,11 +87,23 @@ export default async function StatsPage({
 
   return (
     <>
+      {/* On paper (and in the PDF) the page is a designed report of its own; the rest is the screen. */}
+      {s.totals.games > 0 && (
+        <StatsReport
+          home={home}
+          stats={s}
+          season={season?.name ?? null}
+          series={series}
+          badges={earned}
+          hands={handTotals}
+          avatars={new Map(data.avatars.map((p) => [p.id, p.avatar]))}
+        />
+      )}
+      <div className={s.totals.games > 0 ? "no-print" : undefined}>
       <HomeHead homeId={home.id} active="stats" />
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
         <h1 style={{ margin: 0 }}>
           {t("title")}
-          <span className="print-inline"> · {home.name}</span>
           {season && ` · ${season.name}`}
         </h1>
         <div className="row no-print" style={{ alignItems: "center" }}>
@@ -468,6 +482,7 @@ export default async function StatsPage({
           </table>
         </section>
       )}
+      </div>
     </>
   );
 }

@@ -20,13 +20,19 @@ async function checkAccess(homeId: string) {
     if (!home || home.ownerId !== user.id || home.readOnly) return { ok: false as const, code: "FORBIDDEN" as const };
     if ((await homePlan(tx, homeId)) !== "pro") return { ok: false as const, code: "PRO" as const };
     const rows = await resultRows(tx, homeId);
-    const byGame = new Map<string, { date: string; results: { name: string; net: number }[] }>();
+    const byGame = new Map<string, { closedAt: Date; results: { name: string; net: number }[] }>();
     for (const r of rows) {
-      const g = byGame.get(r.gameId) ?? { date: r.closedAt.toISOString().slice(0, 10), results: [] };
+      const g = byGame.get(r.gameId) ?? { closedAt: r.closedAt, results: [] };
       g.results.push({ name: r.name, net: r.cashOut - r.totalIn });
       byGame.set(r.gameId, g);
     }
-    return { ok: true as const, home, existing: [...byGame.values()] };
+    // A game closed after midnight carries one day in the CSV (UTC) and the next in the workbook
+    // (the day the site shows), so our own files are recognised by either.
+    const existing = [...byGame.values()].flatMap(({ closedAt: d, results }) => {
+      const shown = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+      return [...new Set([d, shown].map((x) => x.toISOString().slice(0, 10)))].map((date) => ({ date, results }));
+    });
+    return { ok: true as const, home, existing };
   });
 }
 

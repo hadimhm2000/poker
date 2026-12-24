@@ -1,0 +1,4 @@
+avatars.json holds drawings from Noto Emoji (https://github.com/googlefonts/noto-emoji),
+Copyright Google LLC, licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). The drawings are unchanged except for being
+minified and stored as SVG strings in one file.

@@ -21,9 +21,20 @@ export interface NavUser {
   admin: boolean;
 }
 
-function Item({ href, icon: Icon, label, also = [] }: { href: string; icon: typeof House; label: string; also?: string[] }) {
-  const pathname = usePathname();
-  const active = [href, ...also].some((h) => (h === "/" ? pathname === "/" : pathname === h || pathname.startsWith(`${h}/`)));
+interface Place {
+  href: string;
+  icon: typeof House;
+  label: string;
+  /** Other addresses that belong to this place. */
+  also?: string[];
+}
+
+const isAt = (pathname: string, { href, also = [] }: Place) =>
+  [href, ...also].some((h) => (h === "/" ? pathname === "/" : pathname === h || pathname.startsWith(`${h}/`)));
+
+function Item(place: Place) {
+  const { href, icon: Icon, label } = place;
+  const active = isAt(usePathname(), place);
   return (
     <Link href={href} className="nav-item" aria-current={active ? "page" : undefined}>
       <Icon aria-hidden="true" />
@@ -32,20 +43,30 @@ function Item({ href, icon: Icon, label, also = [] }: { href: string; icon: type
   );
 }
 
-/** Phones: the five places you need at the table, under the thumb. */
+/**
+ * Phones: the five places you need at the table, under the thumb. A poker chip marks where you are
+ * and slides along the felt to the next place; the felt opens a round hollow for it.
+ */
 export function TabBar({ user }: { user: NavUser }) {
   const t = useTranslations("nav");
+  const pathname = usePathname();
+  const places: Place[] = [
+    { href: user.signedIn ? "/homes" : "/", icon: House, label: t("homesShort"), also: user.signedIn ? ["/games", "/draws"] : [] },
+    { href: "/tools/sidepot", icon: Layers, label: t("sidepotShort") },
+    { href: "/tools/showdown", icon: Trophy, label: t("showdownShort") },
+    { href: "/rules", icon: BookOpen, label: t("rules") },
+    user.signedIn
+      ? { href: "/settings", icon: CircleUser, label: t("account"), also: ["/account", "/security", "/admin", "/pricing"] }
+      : { href: "/signin", icon: LogIn, label: t("signIn"), also: ["/signup", "/forgot", "/reset"] },
+  ];
+  const at = places.findIndex((p) => isAt(pathname, p));
   return (
-    <nav className="tabbar" aria-label={t("menu")}>
-      <Item href={user.signedIn ? "/homes" : "/"} icon={House} label={t("homesShort")} also={user.signedIn ? ["/games", "/draws"] : []} />
-      <Item href="/tools/sidepot" icon={Layers} label={t("sidepotShort")} />
-      <Item href="/tools/showdown" icon={Trophy} label={t("showdownShort")} />
-      <Item href="/rules" icon={BookOpen} label={t("rules")} />
-      {user.signedIn ? (
-        <Item href="/settings" icon={CircleUser} label={t("account")} also={["/account", "/security", "/admin", "/pricing"]} />
-      ) : (
-        <Item href="/signin" icon={LogIn} label={t("signIn")} also={["/signup", "/forgot", "/reset"]} />
-      )}
+    <nav className={`tabbar${at < 0 ? " nowhere" : ""}`} aria-label={t("menu")} style={{ "--at": Math.max(at, 0) } as React.CSSProperties}>
+      <span className="tab-felt" aria-hidden="true" />
+      <span className="tab-chip" aria-hidden="true" />
+      {places.map((p) => (
+        <Item key={p.href} {...p} />
+      ))}
     </nav>
   );
 }

@@ -312,11 +312,8 @@ body:has(.lp) :is(.topbar, .footer) .shell { max-width: 1280px; padding-inline: 
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-block-start: 8px; font-size: 0.85rem; }
 .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--c); margin-inline-end: 6px; vertical-align: -1px; }
 .medal { font-size: 1.05rem; }
-/* Print-only page header (the debts sheet carries its own title when printed). */
-.print-head { display: none; }
-
 @media print {
-  @page { size: A4 portrait; margin: 10mm; }
+  @page { size: A4 portrait; margin: 10mm 10mm 14mm; }
   /* Always a light, compact sheet, whatever the screen theme is. */
   :root:root:root {
     color-scheme: light;
@@ -327,7 +324,7 @@ body:has(.lp) :is(.topbar, .footer) .shell { max-width: 1280px; padding-inline: 
   html { font-size: 11px; }
   .topbar, .side, .tabbar, .footer, .no-print, form, .nav { display: none !important; }
   body { background: #fff; color: #000; }
-  main { padding: 0; max-width: none; }
+  main, main.shell { padding: 0; max-width: none; width: auto; }
   h1 { font-size: 1.5rem; margin-block: 0 8px; }
   h2 { font-size: 1.05rem; margin-block: 0 6px; }
   .card { break-inside: auto; border-color: #ccc; padding: 10px 12px; margin-block-end: 10px; }
@@ -349,10 +346,6 @@ body:has(.lp) :is(.topbar, .footer) .shell { max-width: 1280px; padding-inline: 
   tfoot td { border-block-start: 2px solid #0f6e4f; font-weight: 700; }
   a { color: inherit; }
   .print-break { break-before: page; }
-  /* The debts sheet: a clean standalone page with its own header. */
-  .print-head { display: block; border-block-end: 3px solid #0f6e4f; padding-block: 0 6px; margin-block-end: 12px; }
-  .print-head h1 { margin: 0; }
-  .debts-sheet thead th { background: #0f6e4f; color: #fff; }
   .rank { font-weight: 700; }
   .rank.medal-1, .rank.medal-2, .rank.medal-3 { background: #f1efe9; }
 }

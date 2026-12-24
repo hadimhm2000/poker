@@ -6,6 +6,7 @@
 @import "tw-animate-css";
 @import "./app.css" layer(app);
 @import "./table.css" layer(app);
+@import "./report.css" layer(app);
 
 /* Light and dark come from one set of light-dark() tokens; color-scheme picks the side (system by
    default, or the theme cookie via data-theme). Palette: the felt, card stock, and the brass of a

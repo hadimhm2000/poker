@@ -82,6 +82,7 @@ export async function resultCard(tx: Tx, gameId: string) {
     .select({
       playerId: players.id,
       name: players.displayName,
+      avatar: players.avatar,
       totalIn: gameEntries.totalIn,
       cashOut: gameEntries.cashOut,
     })

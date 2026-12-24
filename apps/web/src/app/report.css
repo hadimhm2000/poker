@@ -1,0 +1,69 @@
+/* Reports on paper (Print and the PDF export): StatsReport and DebtsReport. A4, light, felt band on top. */
+@media print {
+  /* No room kept for the tab bar: it would push an empty page out at the end. */
+  body:not(:has(.lp)) { display: block; padding: 0; min-height: 0; }
+  .report, .report * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .report { font-size: 10.5px; line-height: 1.6; color: #10201a; }
+  .report section { margin-block-start: 18px; }
+  .report .keep { break-inside: avoid; }
+  .report h2 { display: flex; align-items: baseline; gap: 10px; font-family: var(--font-display); font-weight: var(--display-weight); font-size: 17px; line-height: 1.4; margin: 0 0 6px; color: #0c4a38; break-after: avoid; }
+  .report h2 small { font-family: var(--font); font-weight: 400; font-size: 10px; color: #52625a; }
+
+  .rp-band { color: #f0f7f3; background: radial-gradient(130% 190% at 50% -50%, #17705a, #0c4a38 60%, #083528); border-radius: 16px; padding: 20px 22px 16px; break-inside: avoid; }
+  .rp-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .rp-band h1 { font-size: 32px; line-height: 1.25; margin: 0; color: #fff; }
+  .rp-band p { margin: 0; font-size: 12px; color: #b3cfc3; }
+  .rp-brand { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 11px; white-space: nowrap; }
+  .rp-brand svg { width: 20px; height: 20px; }
+  .rp-band dl { display: grid; grid-auto-flow: column; grid-auto-columns: auto; justify-content: space-between; gap: 14px; margin: 16px 0 0; padding-block-start: 12px; border-block-start: 1px solid rgb(255 255 255 / 0.2); }
+  .rp-band dt { font-size: 10px; color: #b3cfc3; }
+  .rp-band dd { margin: 0; font-size: 18px; font-weight: 800; line-height: 1.4; white-space: nowrap; }
+  .rp-band dd.long { font-size: 15px; line-height: 1.68; }
+  .rp-band dd small { font-size: 10px; font-weight: 400; color: #b3cfc3; }
+
+  .rp-podium { display: flex; justify-content: center; align-items: flex-end; gap: 44px; }
+  .rp-podium > div { display: grid; justify-items: center; min-width: 110px; }
+  .rp-podium strong { font-size: 13px; margin-block-start: 6px; }
+  .rp-podium .first strong { font-family: var(--font-display); font-weight: var(--display-weight); font-size: 21px; line-height: 1.35; }
+  .rp-podium .first .chip { --c: #e3b04b; color: #2b1c02; }
+  .rp-podium .num { font-weight: 700; }
+  .rp-podium .first .num { font-size: 13px; }
+
+  .report table { width: 100%; font-size: 10.5px; border-collapse: collapse; }
+  .report th { padding: 5px 6px; font-size: 9.5px; font-weight: 600; color: #0c4a38; background: #e5ebe7; text-align: start; white-space: nowrap; border: 0; }
+  .report th:first-child { border-start-start-radius: 8px; border-end-start-radius: 8px; }
+  .report th:last-child { border-start-end-radius: 8px; border-end-end-radius: 8px; }
+  .report td { padding: 4px 6px; border: 0; border-block-end: 1px solid #dfe6e1; vertical-align: middle; }
+  .report tr { break-inside: avoid; }
+  .report .end { text-align: end; }
+  .report td.num { white-space: nowrap; }
+  .rp-rank { width: 34px; font-weight: 700; color: #52625a; }
+  .rp-who { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; white-space: nowrap; }
+  .report .chip { box-shadow: none; }
+  .report td.rp-bar-col { width: 110px; }
+  .rp-bar { display: block; height: 9px; border-radius: 2px; background: #1b7a4b; }
+  .rp-bar.loss { background: #d8636c; }
+
+  .report .chart { overflow: visible; }
+  .report .legend { justify-content: center; }
+
+  .rp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .rp-tile { display: grid; align-content: start; padding: 9px 12px; border: 1px solid #d6dfd9; border-radius: 10px; break-inside: avoid; }
+  .rp-tile span { font-size: 9.5px; color: #52625a; }
+  .rp-tile strong { font-size: 13px; }
+  .rp-tile b { font-size: 11.5px; }
+  .rp-badge { display: flex; align-items: center; gap: 9px; padding: 6px 0; border-block-end: 1px solid #dfe6e1; break-inside: avoid; }
+  .rp-badge small { display: block; font-size: 9.5px; }
+  .rp-badge small:not(.win, .loss) { color: #52625a; }
+  .rp-made { margin: 16px 0 0; font-size: 9.5px; color: #52625a; }
+
+  /* Debts: one line per payment, with a box to tick by hand. */
+  .rp-debt { display: grid; grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr) minmax(130px, auto) 74px; align-items: center; gap: 10px; padding: 9px 0; border-block-end: 1px solid #dfe6e1; break-inside: avoid; }
+  .rp-debt > svg { width: 16px; height: 16px; color: #52625a; }
+  .rp-debt .rp-who { white-space: normal; font-size: 12px; }
+  .rp-debt .rp-who small { display: block; font-weight: 400; font-size: 9.5px; color: #52625a; }
+  .rp-debt .sum { font-size: 15px; font-weight: 800; text-align: end; line-height: 1.35; }
+  .rp-debt .sum small { display: block; font-size: 9.5px; font-weight: 400; color: #52625a; }
+  .rp-tick { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; font-size: 9.5px; color: #52625a; white-space: nowrap; }
+  .rp-tick::after { content: ""; width: 15px; height: 15px; border: 1.5px solid #52625a; border-radius: 4px; }
+}
